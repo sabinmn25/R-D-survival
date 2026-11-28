@@ -7,6 +7,8 @@ namespace Skylash
     {
         HitLight, HitHeavy, Slash, SwingHeavy, Punch, HookFire, HookHit, WebFire,
         Dash, Jump, Land, Slam, Kill, Death, Tick, Hurt, Click, Spin, Charge, Splat,
+        Clang, Pulse, Rocket, Explosion, Rail, Reload,
+        ShotPistol, ShotRifle, ShotShotgun, ShotWave, ShotBlaster, Whiz, Takedown,
     }
 
     /// <summary>
@@ -61,6 +63,21 @@ namespace Skylash
         }
 
         public static void Play2D(SfxId id, float volume = 1f, float pitch = 1f) => Play(id, Vector3.zero, volume, pitch, true);
+
+        public static SfxId GunSound(WeaponId w)
+        {
+            switch (w)
+            {
+                case WeaponId.Pistol: return SfxId.ShotPistol;
+                case WeaponId.Rifle: return SfxId.ShotRifle;
+                case WeaponId.Shotgun: return SfxId.ShotShotgun;
+                case WeaponId.Railgun: return SfxId.Rail;
+                case WeaponId.Rocket: return SfxId.Rocket;
+                case WeaponId.WaveCannon: return SfxId.ShotWave;
+                case WeaponId.GravityBlaster: return SfxId.ShotBlaster;
+                default: return SfxId.Slash;
+            }
+        }
 
         void PlayInternal(SfxId id, Vector3 pos, float volume, float pitch, bool is2D)
         {
@@ -297,6 +314,137 @@ namespace Skylash
                 var lp = new Lp(); float ph = 0;
                 Set(SfxId.Splat, Make("splat", 0.3f, t =>
                     (float)Math.Tanh((lp.Run(Noise(), 1200f) * Env(t, 0.001f, 0.06f) * 2f + Sweep(ref ph, 70f) * Env(t, 0.002f, 0.08f)) * 2.5f), 0.9f));
+            }
+
+            // ---- metal / skills
+            {
+                float p1 = 0, p2 = 0, p3 = 0, p4 = 0; var hp = new Hp();
+                Set(SfxId.Clang, Make("clang", 0.8f, t =>
+                {
+                    float m = Sweep(ref p1, 1430f) * 0.5f + Sweep(ref p2, 2270f) * 0.4f + Sweep(ref p3, 3310f) * 0.3f + Sweep(ref p4, 587f) * 0.4f;
+                    return m * Env(t, 0.0008f, 0.18f) + hp.Run(Noise(), 3000f) * Env(t, 0.0005f, 0.015f) * 1.5f;
+                }, 0.75f));
+            }
+            {
+                float ph = 0; var lp = new Lp();
+                Set(SfxId.Pulse, Make("pulse", 0.7f, t =>
+                {
+                    float boom = Sweep(ref ph, Mathf.Lerp(220f, 40f, Mathf.Clamp01(t / 0.4f))) * Env(t, 0.003f, 0.18f);
+                    float air = lp.Run(Noise(), Mathf.Lerp(5000f, 400f, Mathf.Clamp01(t / 0.5f))) * Env(t, 0.01f, 0.15f);
+                    return (float)Math.Tanh((boom * 1.4f + air * 1.4f) * 2f);
+                }, 0.9f));
+            }
+            {
+                float ph = 0; var lp = new Lp(); var lp2 = new Lp();
+                Set(SfxId.Takedown, Make("takedown", 0.5f, t =>
+                {
+                    float thump = Sweep(ref ph, Mathf.Lerp(110f, 30f, Mathf.Clamp01(t / 0.25f))) * Env(t, 0.002f, 0.1f);
+                    float crunch = lp.Run(Noise(), 2200f) * Env(t, 0.001f, 0.05f) * (Mathf.Abs(Noise()) > 0.6f ? 1.6f : 0.6f);
+                    float tail = lp2.Run(Noise(), 300f) * Env(t, 0.01f, 0.15f);
+                    return (float)Math.Tanh((thump * 2f + crunch + tail * 2f) * 2.4f);
+                }, 1f));
+            }
+
+            // ---- guns: crack (noise burst) + body (pitched thump) + tail (filtered decay)
+            {
+                float ph = 0; var lp = new Lp(); var hp = new Hp();
+                Set(SfxId.ShotPistol, Make("shot_pistol", 0.22f, t =>
+                {
+                    float crack = hp.Run(Noise(), 1500f) * Env(t, 0.0003f, 0.012f);
+                    float body = Sweep(ref ph, Mathf.Lerp(300f, 90f, t / 0.06f)) * Env(t, 0.001f, 0.03f);
+                    float tail = lp.Run(Noise(), 1400f) * Env(t, 0.002f, 0.05f);
+                    return (float)Math.Tanh((crack * 1.4f + body * 0.9f + tail) * 2.4f);
+                }, 0.7f));
+            }
+            {
+                float ph = 0; var lp = new Lp(); var hp = new Hp(); var lp2 = new Lp();
+                Set(SfxId.ShotRifle, Make("shot_rifle", 0.32f, t =>
+                {
+                    float crack = hp.Run(Noise(), 1100f) * Env(t, 0.0003f, 0.016f);
+                    float body = Sweep(ref ph, Mathf.Lerp(190f, 60f, t / 0.08f)) * Env(t, 0.001f, 0.045f);
+                    float tail = lp.Run(Noise(), 900f) * Env(t, 0.003f, 0.08f);
+                    float mech = lp2.Run(Noise(), 4000f) * (t > 0.05f && t < 0.065f ? 0.6f : 0f);
+                    return (float)Math.Tanh((crack * 1.5f + body * 1.3f + tail * 1.3f + mech) * 2.6f);
+                }, 0.8f));
+            }
+            {
+                float ph = 0; var lp = new Lp(); var hp = new Hp(); var lp2 = new Lp();
+                Set(SfxId.ShotShotgun, Make("shot_shotgun", 0.75f, t =>
+                {
+                    float crack = hp.Run(Noise(), 700f) * Env(t, 0.0004f, 0.03f);
+                    float body = Sweep(ref ph, Mathf.Lerp(120f, 38f, Mathf.Clamp01(t / 0.15f))) * Env(t, 0.001f, 0.09f);
+                    float tail = lp.Run(Noise(), 600f) * Env(t, 0.004f, 0.16f);
+                    // pump: two clicks after the blast
+                    float pump = (t > 0.45f && t < 0.47f) || (t > 0.56f && t < 0.58f) ? lp2.Run(Noise(), 3000f) * 0.7f : 0f;
+                    return (float)Math.Tanh((crack * 1.8f + body * 2f + tail * 1.8f) * 3f) + pump;
+                }, 1f));
+            }
+            {
+                float p1 = 0, p2 = 0; var lp = new Lp(); var hp = new Hp();
+                Set(SfxId.Rail, Make("rail", 1.1f, t =>
+                {
+                    float zap = hp.Run(Noise(), 2500f) * Env(t, 0.0004f, 0.04f);
+                    float ring = (Sweep(ref p1, Mathf.Lerp(2400f, 700f, Mathf.Clamp01(t / 0.6f))) + 0.5f * Sweep(ref p2, Mathf.Lerp(3600f, 1100f, Mathf.Clamp01(t / 0.6f)))) * Env(t, 0.001f, 0.25f);
+                    float boom = lp.Run(Noise(), 250f) * Env(t, 0.002f, 0.3f);
+                    return (float)Math.Tanh((zap * 1.5f + ring * 0.5f + boom * 3f) * 2f);
+                }, 0.9f));
+            }
+            {
+                float ph = 0; var lp = new Lp(); var hp = new Hp();
+                Set(SfxId.Rocket, Make("rocket", 0.9f, t =>
+                {
+                    float pop = Sweep(ref ph, Mathf.Lerp(160f, 60f, Mathf.Clamp01(t / 0.1f))) * Env(t, 0.001f, 0.05f);
+                    float hiss = hp.Run(lp.Run(Noise(), 3500f), 600f) * Env(t, 0.02f, 0.35f);
+                    return (float)Math.Tanh((pop * 1.5f + hiss * 1.6f) * 2f);
+                }, 0.8f));
+            }
+            {
+                float ph = 0; var lp = new Lp(); var lp2 = new Lp(); var hp = new Hp();
+                Set(SfxId.Explosion, Make("explosion", 1.8f, t =>
+                {
+                    float boom = Sweep(ref ph, Mathf.Lerp(70f, 22f, Mathf.Clamp01(t / 0.8f))) * Env(t, 0.003f, 0.35f);
+                    float rumble = lp.Run(Noise(), 180f) * Env(t, 0.01f, 0.6f);
+                    float crack = hp.Run(lp2.Run(Noise(), 6000f), 800f) * Env(t, 0.0005f, 0.06f);
+                    float debris = t > 0.25f && Mathf.Abs(Noise()) > 0.996f ? Noise() * Env(t - 0.25f, 0.001f, 0.5f) : 0f;
+                    return (float)Math.Tanh((boom * 1.8f + rumble * 3.2f + crack * 1.2f + debris * 0.6f) * 2.4f);
+                }, 1f));
+            }
+            {
+                float ph = 0; var lp = new Lp();
+                Set(SfxId.ShotWave, Make("shot_wave", 0.8f, t =>
+                {
+                    float wob = Sweep(ref ph, Mathf.Lerp(90f, 260f, Mathf.Clamp01(t / 0.3f)) + 30f * Mathf.Sin(t * 90f)) * Env(t, 0.004f, 0.22f);
+                    float air = lp.Run(Noise(), 1500f) * Env(t, 0.01f, 0.2f);
+                    return (float)Math.Tanh((wob * 1.5f + air) * 2.2f);
+                }, 0.85f));
+            }
+            {
+                float p1 = 0, p2 = 0; var lp = new Lp();
+                Set(SfxId.ShotBlaster, Make("shot_blaster", 1f, t =>
+                {
+                    float suck = t < 0.12f ? Sweep(ref p1, Mathf.Lerp(200f, 1200f, t / 0.12f)) * (t / 0.12f) * 0.5f : 0f;
+                    float pop = t >= 0.12f ? Sweep(ref p2, Mathf.Lerp(90f, 30f, Mathf.Clamp01((t - 0.12f) / 0.4f))) * Env(t - 0.12f, 0.002f, 0.2f) : 0f;
+                    float whoosh = t >= 0.12f ? lp.Run(Noise(), Mathf.Lerp(6000f, 300f, Mathf.Clamp01((t - 0.12f) / 0.5f))) * Env(t - 0.12f, 0.003f, 0.25f) : 0f;
+                    return (float)Math.Tanh((suck + pop * 2f + whoosh * 2f) * 2.2f);
+                }, 0.95f));
+            }
+            {
+                var lp = new Lp(); var hp = new Hp();
+                Set(SfxId.Whiz, Make("whiz", 0.18f, t =>
+                {
+                    float cut = Mathf.Lerp(3000f, 9000f, Mathf.Sin(t / 0.18f * Mathf.PI));
+                    return hp.Run(lp.Run(Noise(), cut), 1500f) * Mathf.Sin(t / 0.18f * Mathf.PI);
+                }, 0.4f));
+            }
+            {
+                float ph = 0; var lp = new Lp();
+                Set(SfxId.Reload, Make("reload", 0.55f, t =>
+                {
+                    float c1 = t < 0.02f ? lp.Run(Noise(), 2500f) : 0f;
+                    float c2 = t > 0.3f && t < 0.33f ? lp.Run(Noise(), 3500f) * 1.2f : 0f;
+                    float tink = t > 0.3f ? Sweep(ref ph, 2100f) * Env(t - 0.3f, 0.001f, 0.03f) * 0.4f : 0f;
+                    return c1 + c2 + tink;
+                }, 0.4f));
             }
 
             // Loops

@@ -147,3 +147,6 @@ vite.config.ts.timestamp-*
 
 # Turbo Repo
 .turbo
+
+# compile-check build output
+SkylashUnity/Tools/CompileCheck/.build/

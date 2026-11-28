@@ -24,6 +24,13 @@ namespace Skylash
         ParticleSystem m_SpeedLines;
         float m_DeathTime = -1f;
         Vector3 m_DeathPos;
+        float m_Zoom;          // impact punch-in (FOV degrees)
+        float m_RecoilVis;     // visual muzzle climb that springs back
+        float m_RecoilVel;
+        float m_RecoilYaw;
+        float m_Bank;          // roll from lateral acceleration (swing feel)
+        float m_Aim;           // 0..1 shoulder-aim blend
+        Vector3 m_LastTargetVel;
 
         public Camera Cam => m_Cam;
 
@@ -109,6 +116,24 @@ namespace Skylash
 
         public float DistanceTo(Vector3 p) => Vector3.Distance(transform.position, p);
 
+        /// <summary>Short FOV punch-in on a confirmed hit (bigger for heavy hits / kills).</summary>
+        public void ImpactZoom(float amount)
+        {
+            amount *= Mathf.Lerp(0.4f, 1f, GameSettings.CameraShake);
+            m_Zoom = Mathf.Max(m_Zoom, Mathf.Clamp(amount, 0f, 3f) * 4.5f);
+        }
+
+        /// <summary>Gun recoil: the aim climbs (and stays partly climbed, like GTA), plus a visual kick that springs back.</summary>
+        public void Recoil(float kick)
+        {
+            Pitch -= kick * 0.55f;
+            m_RecoilYaw = Random.Range(-0.35f, 0.35f) * kick;
+            Yaw += m_RecoilYaw;
+            m_RecoilVel -= kick * 26f;
+            m_FovKick = Mathf.Max(m_FovKick, kick * 0.9f);
+            if (kick > 3f) m_Trauma = Mathf.Clamp01(m_Trauma + kick * 0.04f);
+        }
+
         void LateUpdate()
         {
             float dt = Time.deltaTime;
@@ -117,7 +142,7 @@ namespace Skylash
             float speed = 0f;
             if (m_Target != null && m_Target.IsSpawned)
             {
-                if (!LocalInput.Blocked)
+                if (!LocalInput.Blocked && !WeaponWheel.IsOpen)
                 {
                     Vector2 md = InputReader.MouseDelta * 0.085f * GameSettings.Sensitivity;
                     Yaw += md.x;
@@ -150,13 +175,18 @@ namespace Skylash
             m_KickVel += (-m_Kick * 180f - m_KickVel * 18f) * dt;
             m_Kick += m_KickVel * dt;
 
+            // recoil spring (visual only; the permanent climb already went into Pitch)
+            m_RecoilVel += (-m_RecoilVis * 260f - m_RecoilVel * 22f) * dt;
+            m_RecoilVis += m_RecoilVel * dt;
+
             transform.position += transform.rotation * shake + m_Kick * 0.12f;
-            transform.rotation *= Quaternion.Euler(0f, 0f, roll);
+            transform.rotation *= Quaternion.Euler(m_RecoilVis * 0.04f, 0f, roll + m_Bank);
 
             m_FovKick = Mathf.MoveTowards(m_FovKick, 0f, dt * 25f);
-            float fovTarget = m_Target == null ? 40f : 72f + Mathf.Clamp(speed - 10f, 0f, 45f) * 0.6f;
+            m_Zoom = Mathf.MoveTowards(m_Zoom, 0f, dt * 30f);
+            float fovTarget = m_Target == null ? 40f : 72f + Mathf.Clamp(speed - 10f, 0f, 45f) * 0.6f - m_Aim * 12f;
             m_Fov = Util.Damp(m_Fov, fovTarget, 4f, dt);
-            m_Cam.fieldOfView = m_Fov + m_FovKick;
+            m_Cam.fieldOfView = m_Fov + m_FovKick - m_Zoom;
 
             // speed lines + wind
             var em = m_SpeedLines.emission;
@@ -170,11 +200,26 @@ namespace Skylash
             if (!m_HasPivot) { m_Pivot = targetPivot; m_HasPivot = true; }
             m_Pivot = Util.Damp(m_Pivot, targetPivot, 30f, dt);
 
-            float distTarget = Mathf.Lerp(4.3f, 6.8f, Mathf.Clamp01(speed / 55f));
+            // aim blend: guns pull the camera onto the shoulder
+            var combat = m_Target.Combat;
+            bool aiming = combat != null && (combat.Aiming || combat.ChargingSwing);
+            m_Aim = Mathf.MoveTowards(m_Aim, aiming ? 1f : 0f, dt * (aiming ? 7f : 3f));
+
+            float distTarget = Mathf.Lerp(Mathf.Lerp(4.3f, 6.8f, Mathf.Clamp01(speed / 55f)), 3.1f, m_Aim * 0.75f);
             m_Dist = Util.Damp(m_Dist, distTarget, 3f, dt);
 
+            // bank into lateral acceleration (rope swings, wall runs, hard turns)
+            Vector3 vel = m_Target.Motor.Velocity;
+            Vector3 acc = dt > 0.0001f ? (vel - m_LastTargetVel) / dt : Vector3.zero;
+            m_LastTargetVel = vel;
+            Vector3 right = Quaternion.Euler(0f, Yaw, 0f) * Vector3.right;
+            float lateral = Vector3.Dot(acc, right);
+            float bankTarget = m_Target.Motor.Grounded ? 0f : Mathf.Clamp(-lateral * 0.16f, -10f, 10f);
+            bankTarget *= GameSettings.CameraShake;
+            m_Bank = Util.Damp(m_Bank, bankTarget, 3.5f, dt);
+
             Quaternion rot = Quaternion.Euler(Pitch, Yaw, 0f);
-            Vector3 offset = rot * new Vector3(0.6f, 0.15f, -m_Dist);
+            Vector3 offset = rot * new Vector3(Mathf.Lerp(0.6f, 0.75f, m_Aim), Mathf.Lerp(0.15f, 0.05f, m_Aim), -m_Dist);
             Vector3 desired = m_Pivot + offset;
             Vector3 dir = desired - m_Pivot;
             float len = dir.magnitude;

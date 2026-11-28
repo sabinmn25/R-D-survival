@@ -7,11 +7,11 @@ namespace Skylash
     /// Pooled visual effects. Each effect type is one world-space ParticleSystem that we Emit() into at any position,
     /// so a hit costs no allocations.
     /// </summary>
-    public class FX : MonoBehaviour
+    public partial class FX : MonoBehaviour
     {
         public static FX Instance;
 
-        ParticleSystem m_Sparks, m_Flash, m_RingBill, m_RingGround, m_Dust, m_Puff, m_Flame, m_Shards, m_Smoke, m_Star;
+        ParticleSystem m_Sparks, m_Flash, m_RingBill, m_RingGround, m_Dust, m_Puff, m_Flame, m_Shards, m_Smoke, m_Star, m_Fire, m_Decal;
 
         public struct DamageNumber
         {
@@ -20,6 +20,7 @@ namespace Skylash
             public float Time;
             public bool Big;
             public Color Color;
+            public string Label;
         }
 
         public static readonly List<DamageNumber> Numbers = new List<DamageNumber>();
@@ -155,6 +156,31 @@ namespace Skylash
                 sol.enabled = true;
                 sol.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.EaseInOut(0, 1f, 1, 0.3f));
                 FadeOut(m_Star);
+            }
+
+            m_Fire = MakeSystem("Fireball", addSoft, 400, ParticleSystemRenderMode.Billboard, -0.25f);
+            {
+                var main = m_Fire.main;
+                main.startLifetime = new ParticleSystem.MinMaxCurve(0.25f, 0.6f);
+                var sol = m_Fire.sizeOverLifetime;
+                sol.enabled = true;
+                sol.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.EaseInOut(0, 0.6f, 1, 1.4f));
+                var col = m_Fire.colorOverLifetime;
+                col.enabled = true;
+                var g = new Gradient();
+                g.SetKeys(
+                    new[] { new GradientColorKey(new Color(1f, 0.95f, 0.75f), 0f), new GradientColorKey(new Color(1f, 0.5f, 0.12f), 0.35f), new GradientColorKey(new Color(0.35f, 0.12f, 0.05f), 1f) },
+                    new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0.7f, 0.4f), new GradientAlphaKey(0f, 1f) });
+                col.color = new ParticleSystem.MinMaxGradient(g);
+            }
+            m_Decal = MakeSystem("Decals", MaterialLib.NewEffect(MaterialLib.Star), 200, ParticleSystemRenderMode.Billboard, 0f);
+            {
+                var main = m_Decal.main;
+                main.startLifetime = 6f;
+                main.startRotation3D = true;
+                var r = m_Decal.GetComponent<ParticleSystemRenderer>();
+                r.alignment = ParticleSystemRenderSpace.World;
+                FadeOut(m_Decal);
             }
 
             m_Smoke = MakeSystem("Smoke", soft, 300, ParticleSystemRenderMode.Billboard, -0.1f);
@@ -321,15 +347,15 @@ namespace Skylash
             Emit(Instance.m_Flash, pos, Vector3.zero, 4f, new Color(1f, 1f, 1f, 0.9f));
         }
 
-        public static void AddNumber(Vector3 pos, float value, bool big, Color color)
+        public static void AddNumber(Vector3 pos, float value, bool big, Color color, string label = "")
         {
-            Numbers.Add(new DamageNumber { Pos = pos + Random.insideUnitSphere * 0.3f, Value = value, Time = Time.time, Big = big, Color = color });
+            Numbers.Add(new DamageNumber { Pos = pos + Random.insideUnitSphere * 0.3f, Value = value, Time = Time.time, Big = big, Color = color, Label = label });
             if (Numbers.Count > 40) Numbers.RemoveAt(0);
         }
 
         // ------------------------------------------------------------------ visual-only projectiles (remote players)
 
-        public const byte ProjWeb = 1, ProjHarpoon = 2;
+        public const byte ProjSnare = 1, ProjHook = 2, ProjRocket = 3, ProjWave = 4;
 
         public static void SpawnVisualProjectile(byte kind, Vector3 origin, Vector3 dir)
         {
@@ -343,12 +369,12 @@ namespace Skylash
             p.Kind = kind;
             p.Origin = origin;
             p.Pos = origin;
-            p.Vel = dir.normalized * (kind == ProjWeb ? 70f : 120f);
-            p.Life = kind == ProjWeb ? 0.9f : 0.45f;
+            p.Vel = dir.normalized * (kind == ProjSnare ? 85f : 140f);
+            p.Life = kind == ProjSnare ? 0.85f : 0.45f;
             p.T.gameObject.SetActive(true);
             p.T.position = origin;
-            p.T.localScale = Vector3.one * (kind == ProjWeb ? 0.45f : 0.3f);
-            MaterialLib.SetColor(p.T.GetComponent<MeshRenderer>().sharedMaterial, kind == ProjWeb ? Color.white : new Color(0.75f, 0.78f, 0.85f));
+            p.T.localScale = Vector3.one * (kind == ProjSnare ? 0.45f : 0.3f);
+            MaterialLib.SetColor(p.T.GetComponent<MeshRenderer>().sharedMaterial, kind == ProjSnare ? Color.white : new Color(0.75f, 0.78f, 0.85f));
             m_Projectiles.Add(p);
         }
 
@@ -378,7 +404,7 @@ namespace Skylash
                 {
                     p.Pos = hit.point;
                     done = true;
-                    if (p.Kind == ProjWeb) for (int k = 0; k < 6; k++) Puff(hit.point, Random.insideUnitSphere * 3f, 0.6f, 0.8f);
+                    if (p.Kind == ProjSnare) for (int k = 0; k < 6; k++) Puff(hit.point, Random.insideUnitSphere * 3f, 0.6f, 0.8f);
                     else Hit(hit.point, -step, Color.gray, 0.5f);
                 }
                 else p.Pos += step;
@@ -393,6 +419,8 @@ namespace Skylash
                     m_ProjectilePool.Push(p);
                 }
             }
+
+            UpdateWeaponFx(dt);
 
             float now = Time.time;
             for (int i = Numbers.Count - 1; i >= 0; i--)

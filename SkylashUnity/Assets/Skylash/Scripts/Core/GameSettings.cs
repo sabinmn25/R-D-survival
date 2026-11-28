@@ -6,9 +6,10 @@ namespace Skylash
     public static class GameSettings
     {
         public static string PlayerName = "";
-        public static KitId Kit = KitId.TwinAnchor;
+        public static Loadout Loadout = Loadout.Default;
         public static float Sensitivity = 1f;   // 0.2 .. 3
         public static float Volume = 0.8f;      // 0 .. 1
+        public static float CameraShake = 1f;   // 0 .. 1 (motion comfort)
         public static bool InvertY;
         public static string LastIp = "127.0.0.1";
         public static string LastPort = "7777";
@@ -22,9 +23,11 @@ namespace Skylash
             s_Loaded = true;
             PlayerName = PlayerPrefs.GetString("sk_name", "");
             if (string.IsNullOrWhiteSpace(PlayerName)) PlayerName = "Player" + Random.Range(100, 999);
-            Kit = (KitId)Mathf.Clamp(PlayerPrefs.GetInt("sk_kit", 0), 0, Kits.Count - 1);
+            Loadout = Loadout.Unpack((uint)PlayerPrefs.GetInt("sk_loadout", (int)Loadout.Default.Pack()));
+            if (Loadout.Skill1 == Loadout.Skill2) Loadout.Skill2 = (SkillId)(((int)Loadout.Skill1 + 1) % Arsenal.SkillCount);
             Sensitivity = PlayerPrefs.GetFloat("sk_sens", 1f);
             Volume = PlayerPrefs.GetFloat("sk_vol", 0.8f);
+            CameraShake = PlayerPrefs.GetFloat("sk_shake", 1f);
             InvertY = PlayerPrefs.GetInt("sk_invy", 0) == 1;
             LastIp = PlayerPrefs.GetString("sk_ip", "127.0.0.1");
             LastPort = PlayerPrefs.GetString("sk_port", "7777");
@@ -35,9 +38,10 @@ namespace Skylash
         public static void Save()
         {
             PlayerPrefs.SetString("sk_name", PlayerName);
-            PlayerPrefs.SetInt("sk_kit", (int)Kit);
+            PlayerPrefs.SetInt("sk_loadout", (int)Loadout.Pack());
             PlayerPrefs.SetFloat("sk_sens", Sensitivity);
             PlayerPrefs.SetFloat("sk_vol", Volume);
+            PlayerPrefs.SetFloat("sk_shake", CameraShake);
             PlayerPrefs.SetInt("sk_invy", InvertY ? 1 : 0);
             PlayerPrefs.SetString("sk_ip", LastIp);
             PlayerPrefs.SetString("sk_port", LastPort);

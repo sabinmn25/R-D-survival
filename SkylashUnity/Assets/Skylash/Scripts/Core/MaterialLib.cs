@@ -170,10 +170,13 @@ namespace Skylash
             return m;
         }
 
+        static readonly int s_TintColor = Shader.PropertyToID("_TintColor");
+
         public static void SetColor(Material m, Color c)
         {
             if (m.HasProperty(s_Color)) m.SetColor(s_Color, c);
             if (m.HasProperty(s_BaseColor)) m.SetColor(s_BaseColor, c);
+            if (m.HasProperty(s_TintColor)) m.SetColor(s_TintColor, new Color(c.r * 0.5f, c.g * 0.5f, c.b * 0.5f, c.a * 0.5f)); // legacy additive doubles
         }
 
         public static void TintWithEmission(Renderer r, Color c, Color emission)

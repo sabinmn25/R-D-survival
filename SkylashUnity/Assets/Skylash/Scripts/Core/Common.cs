@@ -28,13 +28,21 @@ namespace Skylash
     {
         Melee = 0,
         Spin = 1,
-        WebShot = 2,
-        Harpoon = 3,
-        Slam = 4,
-        Charge = 5,
+        Hook = 2,
+        Snare = 3,
+        Meteor = 4,
+        Joust = 5,
         Splat = 6,
-        Uppercut = 7,
+        FullSwing = 7,
         Fall = 8,
+        Pulse = 9,
+        Counter = 10,
+        Bullet = 11,
+        Rail = 12,
+        Explosion = 13,
+        Wave = 14,
+        Blast = 15,
+        Takedown = 16,
     }
 
     /// <summary>Extra effects attached to a hit (bit flags).</summary>
@@ -45,19 +53,26 @@ namespace Skylash
         public const byte CutRopes = 2;  // victim's grapple lines are cut
         public const byte Pull = 4;      // knockback replaces velocity entirely (yank)
         public const byte Heavy = 8;     // long hitstun + heavy feedback
+        public const byte Knockdown = 16; // takedown: long stun, can't act
     }
 
-    /// <summary>Movement state bits replicated for remote animation (and dodge i-frames).</summary>
+    /// <summary>State bits replicated for remote animation, i-frames and parries.</summary>
     public static class MoveFlags
     {
-        public const byte Grounded = 1;
-        public const byte Boosting = 2;
-        public const byte WallClimb = 4;
-        public const byte Slamming = 8;
-        public const byte Dodging = 16;
-        public const byte Spinning = 32;
-        public const byte Charging = 64;
-        public const byte Stunned = 128;
+        public const ushort Grounded = 1;
+        public const ushort Boosting = 2;
+        public const ushort WallClimb = 4;
+        public const ushort WallRun = 8;
+        public const ushort Dodging = 16;
+        public const ushort Spinning = 32;
+        public const ushort Diving = 64;
+        public const ushort Stunned = 128;
+        public const ushort Countering = 256;
+        public const ushort Overdrive = 512;
+        public const ushort Bracing = 1024;
+        public const ushort Charging = 2048;
+        public const ushort Zipping = 4096;
+        public const ushort Recovering = 8192;
     }
 
     /// <summary>One frame of player intent, produced by the local keyboard/mouse or by a bot brain.</summary>
@@ -69,10 +84,13 @@ namespace Skylash
         public Vector3 AimDir;        // world ray direction
         public bool JumpDown, JumpHeld;
         public bool DashDown;
-        public bool HookLDown, HookLHeld;
-        public bool HookRDown, HookRHeld;
-        public bool AttackDown, AttackHeld;
-        public bool SpecialDown, SpecialHeld, SpecialUp;
+        public bool RopeDown;               // RMB: attach anchor / web
+        public bool ReleaseDown;            // R: release all lines
+        public bool FireDown, FireHeld, FireUp;
+        public bool TakedownDown;           // T
+        public bool Skill1Down, Skill2Down; // Q / E
+        public bool DiveHeld;               // Ctrl
+        public int EquipWeapon;             // 0 = no change, otherwise (int)WeaponId + 1 (so `default` means no change)
 
         public Quaternion YawRotation => Quaternion.Euler(0f, Yaw, 0f);
 

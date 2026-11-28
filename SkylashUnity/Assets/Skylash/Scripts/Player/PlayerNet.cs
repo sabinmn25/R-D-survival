@@ -11,7 +11,7 @@ namespace Skylash
     /// Authority model (tuned for responsive PvP between friends):
     ///  - Movement is owner-authoritative (OwnerNetworkTransform), so grappling never waits for the network.
     ///  - The attacker detects hits locally and shows feedback instantly, then asks the server to apply them.
-    ///  - The server validates (alive, range, dodge, rate) and owns health, deaths and scores.
+    ///  - The server validates (alive, range, dodge, parry, rate) and owns health, deaths and scores.
     ///  - Knockback is applied by whoever owns the victim, on the server's confirmation.
     /// Bots are the same prefab, spawned and owned by the server.
     /// </summary>
@@ -24,10 +24,12 @@ namespace Skylash
         // ---- owner-written state
         public readonly NetworkVariable<FixedString32Bytes> PlayerName =
             new NetworkVariable<FixedString32Bytes>(default, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
-        public readonly NetworkVariable<byte> Kit =
+        public readonly NetworkVariable<uint> LoadoutBits =
+            new NetworkVariable<uint>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+        public readonly NetworkVariable<byte> WeaponVar =
             new NetworkVariable<byte>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
-        public readonly NetworkVariable<byte> Flags =
-            new NetworkVariable<byte>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+        public readonly NetworkVariable<ushort> Flags =
+            new NetworkVariable<ushort>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
         public readonly NetworkVariable<byte> RopeMask =
             new NetworkVariable<byte>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
         public readonly NetworkVariable<Vector3> RopeA =
@@ -37,7 +39,7 @@ namespace Skylash
 
         // ---- server-written state
         public readonly NetworkVariable<float> Health =
-            new NetworkVariable<float>(Kits.MaxHealth, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+            new NetworkVariable<float>(Arsenal.MaxHealth, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         public readonly NetworkVariable<bool> Dead =
             new NetworkVariable<bool>(false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         public readonly NetworkVariable<int> Kills =
@@ -59,19 +61,21 @@ namespace Skylash
         /// <summary>Set by the server before spawning a bot.</summary>
         [System.NonSerialized] public int PendingBotNumber;
 
-        public KitId KitValue => (KitId)Kit.Value;
+        public Loadout Gear => Loadout.Unpack(LoadoutBits.Value);
+        public GearId GearValue => Gear.Gear;
+        public WeaponId WeaponValue => (WeaponId)Mathf.Min(WeaponVar.Value, Arsenal.WeaponCount - 1);
         public string DisplayName => PlayerName.Value.Length > 0 ? PlayerName.Value.ToString() : "???";
-        public Color PlayerColor => Kits.PlayerColor(ColorIndex.Value);
+        public Color PlayerColor => Arsenal.PlayerColor(ColorIndex.Value);
         public bool IsAlive => IsSpawned && !Dead.Value;
         public bool IsBot => IsBotVar.Value || PendingBotNumber > 0;
         /// <summary>True on the machine that simulates this character (its owner): the local human or the host for bots.</summary>
         public bool Simulates => IsSpawned && IsOwner;
         public bool IsLocalHuman => IsSpawned && IsLocalPlayer;
         public Vector3 Center => transform.position + Vector3.up * 1.0f;
-        public bool HasFlag(byte f) => (Flags.Value & f) != 0;
+        public bool HasFlag(ushort f) => (Flags.Value & f) != 0;
 
-        /// <summary>Kit to use at the next respawn (local human only).</summary>
-        [System.NonSerialized] public KitId PendingKit;
+        /// <summary>Loadout to use at the next respawn (local human only).</summary>
+        [System.NonSerialized] public Loadout PendingLoadout;
 
         float m_RespawnAt = -1f;
         float m_SpawnProtectUntil;
@@ -106,21 +110,24 @@ namespace Skylash
             Combat.Bind(this);
             Visual.Bind(this);
 
-            Kit.OnValueChanged += OnKitChanged;
+            LoadoutBits.OnValueChanged += OnLoadoutChanged;
+            WeaponVar.OnValueChanged += OnWeaponChanged;
             Dead.OnValueChanged += OnDeadChanged;
-            Health.OnValueChanged += OnHealthChanged;
 
             if (IsServer)
             {
                 var director = MatchDirector.Ensure();
                 if (director != null) ColorIndex.Value = director.NextColor();
-                Health.Value = Kits.MaxHealth;
+                Health.Value = Arsenal.MaxHealth;
                 m_SpawnProtectUntil = Time.time + 2f;
                 if (PendingBotNumber > 0)
                 {
                     IsBotVar.Value = true;
                     PlayerName.Value = new FixedString32Bytes("BOT-" + PendingBotNumber);
-                    Kit.Value = (byte)Random.Range(0, Kits.Count);
+                    var botLoadout = Loadout.Random();
+                    LoadoutBits.Value = botLoadout.Pack();
+                    var carried = botLoadout.Carried();
+                    WeaponVar.Value = (byte)carried[Random.Range(0, carried.Length)];
                 }
             }
 
@@ -130,8 +137,9 @@ namespace Skylash
                 {
                     Local = this;
                     PlayerName.Value = new FixedString32Bytes(GameSettings.SafeName);
-                    Kit.Value = (byte)GameSettings.Kit;
-                    PendingKit = GameSettings.Kit;
+                    LoadoutBits.Value = GameSettings.Loadout.Pack();
+                    PendingLoadout = GameSettings.Loadout;
+                    WeaponVar.Value = (byte)GameSettings.Loadout.First;
                     if (CameraRig.Instance != null) CameraRig.Instance.SetTarget(this);
                     HUD.OnLocalSpawned();
                 }
@@ -150,16 +158,17 @@ namespace Skylash
         {
             All.Remove(this);
             if (Local == this) Local = null;
-            Kit.OnValueChanged -= OnKitChanged;
+            LoadoutBits.OnValueChanged -= OnLoadoutChanged;
+            WeaponVar.OnValueChanged -= OnWeaponChanged;
             Dead.OnValueChanged -= OnDeadChanged;
-            Health.OnValueChanged -= OnHealthChanged;
         }
 
-        void OnKitChanged(byte prev, byte now) => Visual.Rebuild();
+        void OnWeaponChanged(byte prev, byte now) => Visual.OnWeaponChanged();
 
-        void OnHealthChanged(float prev, float now)
+        void OnLoadoutChanged(uint prev, uint now)
         {
-            Visual.OnHealthChanged(prev, now);
+            Visual.Rebuild();
+            if (Simulates) Combat.OnLoadoutChanged();
         }
 
         void OnDeadChanged(bool prev, bool now)
@@ -231,7 +240,7 @@ namespace Skylash
         {
             if (!IsServer) return;
             Vector3 p = MatchDirector.Instance != null ? MatchDirector.Instance.PickSpawn(this) : MatchDirector.PickSpawnLocal(this);
-            Health.Value = Kits.MaxHealth;
+            Health.Value = Arsenal.MaxHealth;
             Dead.Value = false;
             m_SpawnProtectUntil = Time.time + 1.5f;
             m_LastAttackerId = ulong.MaxValue;
@@ -239,12 +248,11 @@ namespace Skylash
             RespawnRpc(p, yaw);
         }
 
-        public void ServerApplyHit(PlayerNet attacker, float damage, Vector3 knockback, Vector3 point, HitKind kind, byte fx)
+        public void ServerApplyHit(PlayerNet attacker, float damage, Vector3 knockback, Vector3 point, HitKind kind, byte fx, byte tags)
         {
             if (!IsServer || Dead.Value) return;
             if (Time.time < m_SpawnProtectUntil && kind != HitKind.Fall) return;
 
-            damage *= Kits.DamageTaken(KitValue);
             if (attacker != null && attacker != this)
             {
                 m_LastAttackerId = attacker.NetworkObjectId;
@@ -255,7 +263,7 @@ namespace Skylash
             bool lethal = hp <= 0.01f;
             Health.Value = Mathf.Max(0f, hp);
 
-            HitConfirmedRpc(attacker != null ? attacker.NetworkObjectId : ulong.MaxValue, damage, knockback, point, (byte)kind, fx, lethal);
+            HitConfirmedRpc(attacker != null ? attacker.NetworkObjectId : ulong.MaxValue, damage, knockback, point, (byte)kind, fx, tags, lethal);
 
             if (lethal) ServerKill(attacker, kind);
         }
@@ -298,38 +306,62 @@ namespace Skylash
 
         static float MaxRange(HitKind kind)
         {
+            // generous: the server sees both players ~100 ms in the past and they can move at 50+ m/s
             switch (kind)
             {
-                // generous: the server sees both players ~100 ms in the past and they can move at 50 m/s
-                case HitKind.WebShot:
-                case HitKind.Harpoon: return 110f;
-                case HitKind.Slam: return 24f;
-                case HitKind.Charge: return 22f;
-                case HitKind.Spin: return 26f;
-                default: return 20f;
+                case HitKind.Bullet:
+                case HitKind.Rail:
+                case HitKind.Explosion: return 340f;
+                case HitKind.Wave: return 75f;
+                case HitKind.Blast: return 40f;
+                case HitKind.Hook:
+                case HitKind.Snare: return 110f;
+                case HitKind.Meteor:
+                case HitKind.Pulse: return 26f;
+                case HitKind.Joust:
+                case HitKind.Spin: return 28f;
+                default: return 22f;
             }
         }
+
+        static bool Parryable(HitKind k) => k != HitKind.Fall && k != HitKind.Splat && k != HitKind.Pulse && k != HitKind.Counter;
 
         // ------------------------------------------------------------------ RPCs
 
         /// <summary>Attacker (owner) -> server: "I hit this target".</summary>
         [Rpc(SendTo.Server)]
-        public void SubmitHitRpc(ulong targetId, float damage, Vector3 knockback, Vector3 point, byte kind, byte fx, RpcParams rpcParams = default)
+        public void SubmitHitRpc(ulong targetId, float damage, Vector3 knockback, Vector3 point, byte kind, byte fx, byte tags, RpcParams rpcParams = default)
         {
             if (rpcParams.Receive.SenderClientId != OwnerClientId) return;
             if (Dead.Value) return;
             PlayerNet target = Find(targetId);
             if (target == null || target == this || target.Dead.Value) return;
 
-            // basic sanity checks (generous: positions are interpolated on the server)
-            if (Vector3.Distance(target.transform.position, transform.position) > MaxRange((HitKind)kind)) return;
-            if (target.HasFlag(MoveFlags.Dodging) && (HitKind)kind != HitKind.Splat) return;
+            var hk = (HitKind)kind;
+            if (Vector3.Distance(target.transform.position, transform.position) > MaxRange(hk)) return;
             if (m_HitBudget < 1f) return;
             m_HitBudget -= 1f;
 
-            damage = Mathf.Clamp(damage, 0f, 60f);
-            if (knockback.sqrMagnitude > 45f * 45f) knockback = knockback.normalized * 45f;
-            target.ServerApplyHit(this, damage, knockback, point, (HitKind)kind, fx);
+            // perfect dodge: the attack passes through and the dodger is rewarded
+            if (target.HasFlag(MoveFlags.Dodging) && hk != HitKind.Splat)
+            {
+                target.DodgedRpc(NetworkObjectId);
+                return;
+            }
+
+            // parry: no damage; the attacker is staggered and knocked away instead
+            if (target.HasFlag(MoveFlags.Countering) && Parryable(hk))
+            {
+                Vector3 away = (transform.position - target.transform.position);
+                away = away.sqrMagnitude > 0.01f ? away.normalized : -target.transform.forward;
+                ServerApplyHit(target, 6f, away * 16f + Vector3.up * 6f, Center, HitKind.Counter, (byte)(HitFx.Heavy | HitFx.CutRopes), HitTags.Counter);
+                target.CounterSucceededRpc(NetworkObjectId);
+                return;
+            }
+
+            damage = Mathf.Clamp(damage, 0f, 70f);
+            if (knockback.sqrMagnitude > 48f * 48f) knockback = knockback.normalized * 48f;
+            target.ServerApplyHit(this, damage, knockback, point, hk, fx, tags);
         }
 
         /// <summary>Victim owner -> server: hit a wall hard while launched.</summary>
@@ -338,8 +370,8 @@ namespace Skylash
         {
             if (rpcParams.Receive.SenderClientId != OwnerClientId || Dead.Value) return;
             PlayerNet attacker = Time.time - m_LastAttackTime < 2f ? Find(m_LastAttackerId) : null;
-            float dmg = Mathf.Clamp((impactSpeed - 16f) * 0.6f, 4f, 14f);
-            ServerApplyHit(attacker, dmg, Vector3.zero, point, HitKind.Splat, HitFx.None);
+            float dmg = Mathf.Clamp((impactSpeed - 15f) * 0.7f, 5f, 18f);
+            ServerApplyHit(attacker, dmg, Vector3.zero, point, HitKind.Splat, HitFx.None, 0);
         }
 
         [Rpc(SendTo.Server)]
@@ -347,43 +379,99 @@ namespace Skylash
         {
             if (rpcParams.Receive.SenderClientId != OwnerClientId || Dead.Value) return;
             m_SpawnProtectUntil = 0f;
-            ServerApplyHit(null, 9999f, Vector3.zero, transform.position, HitKind.Fall, HitFx.None);
+            ServerApplyHit(null, 9999f, Vector3.zero, transform.position, HitKind.Fall, HitFx.None, 0);
         }
 
         /// <summary>Server -> everyone: a hit landed on this player.</summary>
         [Rpc(SendTo.Everyone)]
-        public void HitConfirmedRpc(ulong attackerId, float damage, Vector3 knockback, Vector3 point, byte kind, byte fx, bool lethal)
+        public void HitConfirmedRpc(ulong attackerId, float damage, Vector3 knockback, Vector3 point, byte kind, byte fx, byte tags, bool lethal)
         {
             LastHitTime = Time.time;
             PlayerNet attacker = attackerId == ulong.MaxValue ? null : Find(attackerId);
+            bool heavy = (fx & HitFx.Heavy) != 0 || damage >= 18f;
 
             if (Simulates)
             {
                 Motor.ApplyKnockback(knockback, fx, (HitKind)kind);
+                Combat.OnGotHit();
                 if (IsLocalPlayer)
                 {
                     float power = Mathf.Clamp01(damage / 25f);
-                    if (CameraRig.Instance != null) CameraRig.Instance.AddShake(0.35f + power * 0.6f, knockback);
-                    HUD.OnLocalHurt(damage, attacker != null ? attacker.transform.position : point);
+                    if (CameraRig.Instance != null) CameraRig.Instance.AddShake(0.3f + power * 0.55f, knockback);
+                    HUD.OnLocalHurt(damage, attacker != null ? attacker.transform.position : point, (HitKind)kind);
                     Sfx.Play2D(SfxId.Hurt, 0.7f + power * 0.3f);
-                    if ((fx & HitFx.Heavy) != 0) HitStop.Trigger(0.08f);
+                    if (heavy) HitStop.Trigger(0.07f);
                 }
             }
 
-            Visual.OnHit(knockback, (fx & HitFx.Heavy) != 0);
+            Visual.OnHit(knockback, heavy);
 
             // The attacker already played its own predicted feedback; everyone else plays it now.
-            bool attackerPredicted = attacker != null && attacker.Simulates;
+            bool attackerPredicted = attacker != null && attacker.Simulates && (HitKind)kind != HitKind.Counter;
             if (!attackerPredicted && (HitKind)kind != HitKind.Fall)
             {
-                bool heavy = (fx & HitFx.Heavy) != 0 || damage >= 18f;
                 FX.Hit(point, knockback, PlayerColor, heavy ? 1.6f : 0.9f);
                 Sfx.Play(heavy ? SfxId.HitHeavy : SfxId.HitLight, point, 0.9f);
-                FX.AddNumber(point + Vector3.up * 0.5f, damage, heavy, IsLocalPlayer ? new Color(1f, 0.35f, 0.3f) : Color.white);
+                FX.AddNumber(point + Vector3.up * 0.5f, damage, heavy, IsLocalPlayer ? new Color(1f, 0.35f, 0.3f) : Color.white, IsLocalPlayer ? "" : HitTags.Describe(tags));
             }
 
+            if (lethal && attacker != null && attacker.Simulates) attacker.Motor.KillBonus();
             if (lethal && attacker != null && attacker.IsLocalHuman)
                 HUD.OnLocalKill(DisplayName);
+        }
+
+        /// <summary>Owner -> others: gunfire visuals (tracers, beams, blasts, waves).</summary>
+        [Rpc(SendTo.NotMe)]
+        public void ShotFxRpc(byte weapon, Vector3 from, Vector3 to, int seed)
+        {
+            Visual.PlayShot((WeaponId)weapon);
+            FX.Shot((WeaponId)weapon, from, to, seed, PlayerColor);
+            Sfx.Play(Sfx.GunSound((WeaponId)weapon), from, 0.9f);
+        }
+
+        /// <summary>Owner -> others: a (possibly homing) rocket.</summary>
+        [Rpc(SendTo.NotMe)]
+        public void RocketFxRpc(Vector3 origin, Vector3 dir, ulong targetId)
+        {
+            FX.SpawnRocket(origin, dir, Find(targetId));
+            Sfx.Play(SfxId.Rocket, origin, 0.9f);
+        }
+
+        /// <summary>Owner -> others: a rocket blew up here (visual only).</summary>
+        [Rpc(SendTo.NotMe)]
+        public void ExplosionFxRpc(Vector3 pos)
+        {
+            FX.Explosion(pos, 1f);
+            Sfx.Play(SfxId.Explosion, pos, 1f);
+        }
+
+        /// <summary>Server -> dodger: an attack went through your dodge (perfect dodge).</summary>
+        [Rpc(SendTo.Owner)]
+        public void DodgedRpc(ulong attackerId)
+        {
+            Motor.OnPerfectDodge();
+            if (IsLocalPlayer) HUD.OnPerfectDodge();
+            FX.Ring(Center, 3.5f, new Color(0.7f, 0.95f, 1f, 0.9f));
+            Sfx.Play(SfxId.Dash, Center, 0.9f, 1.4f);
+        }
+
+        /// <summary>Server -> everyone: this player parried someone.</summary>
+        [Rpc(SendTo.Everyone)]
+        public void CounterSucceededRpc(ulong attackerId)
+        {
+            FX.Burst(Center, Color.white, 18, 14f);
+            FX.Ring(Center, 4.5f, new Color(1f, 1f, 1f, 1f));
+            Sfx.Play(SfxId.Clang, Center, 1f);
+            if (Simulates)
+            {
+                PlayerNet a = Find(attackerId);
+                Combat.OnCounterSuccess(a);
+                if (IsLocalPlayer)
+                {
+                    HitStop.Trigger(0.12f);
+                    HUD.OnLocalCounter();
+                }
+            }
         }
 
         /// <summary>Owner -> others: play an attack animation.</summary>
@@ -398,12 +486,12 @@ namespace Skylash
         public void ProjectileFxRpc(byte kind, Vector3 origin, Vector3 dir)
         {
             FX.SpawnVisualProjectile(kind, origin, dir);
-            Sfx.Play(kind == FX.ProjWeb ? SfxId.WebFire : SfxId.HookFire, origin, 0.8f);
+            Sfx.Play(kind == FX.ProjSnare ? SfxId.WebFire : SfxId.HookFire, origin, 0.8f);
         }
 
-        public const byte EvSlam = 1, EvDash = 2, EvJump = 3, EvLand = 4, EvHook = 5, EvCharge = 6, EvSpin = 7;
+        public const byte EvMeteor = 1, EvDash = 2, EvPulse = 3, EvCounter = 4, EvOverdrive = 5, EvSpin = 6, EvJoust = 7, EvZip = 8;
 
-        /// <summary>Owner -> others: one-shot movement effects (slam shockwave, dash, etc).</summary>
+        /// <summary>Owner -> others: one-shot effects (impacts, skill casts).</summary>
         [Rpc(SendTo.NotMe)]
         public void EventFxRpc(byte ev, Vector3 pos, float power)
         {
@@ -414,42 +502,47 @@ namespace Skylash
         {
             switch (ev)
             {
-                case EvSlam:
-                    FX.GroundRing(pos, 6f + power * 0.25f, new Color(1f, 0.75f, 0.4f, 0.9f));
+                case EvMeteor:
+                    FX.GroundRing(pos, 6f + power * 0.25f, new Color(1f, 0.6f, 0.3f, 0.9f));
                     FX.GroundRing(pos, 3f + power * 0.12f, new Color(1f, 1f, 1f, 0.9f));
                     FX.Dust(pos, 26, 14f, 2.2f);
-                    FX.Burst(pos + Vector3.up * 0.5f, new Color(1f, 0.6f, 0.2f), 20, 18f);
+                    FX.Burst(pos + Vector3.up * 0.5f, new Color(1f, 0.55f, 0.25f), 22, 18f);
                     Sfx.Play(SfxId.Slam, pos, 1f);
-                    if (CameraRig.Instance != null)
-                    {
-                        float d = CameraRig.Instance.DistanceTo(pos);
-                        CameraRig.Instance.AddShake(Mathf.Clamp01(1.2f - d / 30f), Vector3.down);
-                    }
+                    ShakeNear(pos, 1.2f, 30f, Vector3.down);
                     break;
-                case EvDash:
-                    Sfx.Play(SfxId.Dash, pos, 0.8f);
-                    FX.Ring(pos, 2.5f, new Color(1f, 1f, 1f, 0.6f));
+                case EvPulse:
+                    FX.Ring(pos, 9f, new Color(0.65f, 0.6f, 1f, 0.95f));
+                    FX.GroundRing(pos, 14f, new Color(0.65f, 0.6f, 1f, 0.8f));
+                    FX.Burst(pos, new Color(0.7f, 0.65f, 1f), 26, 20f);
+                    Sfx.Play(SfxId.Pulse, pos, 1f);
+                    ShakeNear(pos, 0.7f, 20f, Vector3.up);
                     break;
-                case EvJump:
-                    Sfx.Play(SfxId.Jump, pos, 0.6f);
-                    FX.Dust(pos, 5, 3f, 0.8f);
+                case EvCounter:
+                    FX.Ring(pos, 2.4f, new Color(1f, 1f, 1f, 0.9f));
+                    Sfx.Play(SfxId.Charge, pos, 0.6f, 1.6f);
                     break;
-                case EvLand:
-                    Sfx.Play(SfxId.Land, pos, Mathf.Clamp01(power / 25f) + 0.2f);
-                    FX.Dust(pos, Mathf.RoundToInt(4 + power * 0.4f), 2f + power * 0.15f, 1f);
-                    break;
-                case EvHook:
-                    Sfx.Play(SfxId.HookHit, pos, 0.7f);
-                    FX.Hit(pos, Vector3.up, Color.gray, 0.35f);
-                    break;
-                case EvCharge:
-                    Sfx.Play(SfxId.Dash, pos, 1f, 0.7f);
-                    FX.Ring(pos, 4f, new Color(1f, 0.6f, 0.2f, 0.8f));
+                case EvOverdrive:
+                    FX.Ring(pos, 5f, new Color(1f, 0.7f, 0.3f, 0.95f));
+                    FX.Burst(pos, new Color(1f, 0.7f, 0.3f), 14, 12f);
+                    Sfx.Play(SfxId.Charge, pos, 0.9f, 0.8f);
                     break;
                 case EvSpin:
                     Sfx.Play(SfxId.Spin, pos, 0.9f);
                     break;
+                case EvJoust:
+                    Sfx.Play(SfxId.Charge, pos, 0.8f, 1.2f);
+                    break;
+                case EvZip:
+                    Sfx.Play(SfxId.WebFire, pos, 0.9f, 0.8f);
+                    break;
             }
+        }
+
+        static void ShakeNear(Vector3 pos, float amount, float radius, Vector3 dir)
+        {
+            if (CameraRig.Instance == null) return;
+            float d = CameraRig.Instance.DistanceTo(pos);
+            CameraRig.Instance.AddShake(Mathf.Clamp01(amount * (1f - d / radius)), dir);
         }
 
         /// <summary>Server -> owner: respawn at a position.</summary>
@@ -458,21 +551,22 @@ namespace Skylash
         {
             if (IsLocalPlayer)
             {
-                GameSettings.Kit = PendingKit;
-                Kit.Value = (byte)PendingKit;
+                GameSettings.Loadout = PendingLoadout;
+                LoadoutBits.Value = PendingLoadout.Pack();
             }
             else if (Brain != null && Random.value < 0.35f)
             {
-                Kit.Value = (byte)Random.Range(0, Kits.Count);
+                LoadoutBits.Value = Loadout.Random().Pack();
             }
             Motor.Teleport(pos, yaw);
             Motor.OnRespawned();
+            Combat.OnRespawned();
         }
 
         [Rpc(SendTo.Everyone)]
         public void KillFeedRpc(FixedString32Bytes killer, FixedString32Bytes victim, byte kind, ulong killerId, byte killerColor, byte victimColor)
         {
-            HUD.AddKill(killer.ToString(), victim.ToString(), (HitKind)kind, Kits.PlayerColor(killerColor), Kits.PlayerColor(victimColor));
+            HUD.AddKill(killer.ToString(), victim.ToString(), (HitKind)kind, Arsenal.PlayerColor(killerColor), Arsenal.PlayerColor(victimColor));
             if (IsLocalPlayer) HUD.OnLocalDied(killer.ToString());
         }
 
@@ -487,31 +581,42 @@ namespace Skylash
         // ------------------------------------------------------------------ local helpers
 
         /// <summary>Called on the attacker's machine: instant feedback + request to the server.</summary>
-        public void ReportHit(PlayerNet target, float damage, Vector3 knockback, Vector3 point, HitKind kind, byte fx, float hitStop, float shake)
+        public void ReportHit(PlayerNet target, float damage, Vector3 knockback, Vector3 point, HitKind kind, byte fx, byte tags, float hitStop, float shake)
         {
             if (target == null || !target.IsAlive || target == this) return;
             if (target.HasFlag(MoveFlags.Dodging) && kind != HitKind.Splat)
             {
-                // dodged: small whiff feedback only
-                FX.Ring(point, 1.5f, new Color(0.6f, 0.9f, 1f, 0.6f));
+                FX.Ring(point, 1.6f, new Color(0.6f, 0.9f, 1f, 0.6f));
+                if (IsLocalPlayer) HUD.OnLocalWhiff("회피됨");
+                SubmitHitRpc(target.NetworkObjectId, damage, knockback, point, (byte)kind, fx, tags); // the server rewards the dodger
+                return;
+            }
+            if (target.HasFlag(MoveFlags.Countering) && Parryable(kind))
+            {
+                SubmitHitRpc(target.NetworkObjectId, damage, knockback, point, (byte)kind, fx, tags); // parried: feedback comes back from the server
                 return;
             }
             if (IsServer && Time.time < target.SpawnProtectUntil) return; // (only the host knows spawn protection timing)
 
             bool heavy = (fx & HitFx.Heavy) != 0 || damage >= 18f;
-            FX.Hit(point, knockback, target.PlayerColor, heavy ? 1.8f : 1f);
+            bool crit = (tags & (HitTags.Sweet | HitTags.Head | HitTags.Counter)) != 0;
+            FX.Hit(point, knockback, target.PlayerColor, heavy ? 1.8f : crit ? 1.4f : 1f);
             Sfx.Play(heavy ? SfxId.HitHeavy : SfxId.HitLight, point, 1f, heavy ? 0.9f : 1.05f);
-            FX.AddNumber(point + Vector3.up * 0.5f, damage * Kits.DamageTaken(target.KitValue), heavy || damage >= 25f, damage >= 25f ? new Color(1f, 0.8f, 0.2f) : Color.white);
+            if (crit) Sfx.Play(SfxId.Clang, point, 0.6f, 1.3f);
+            FX.AddNumber(point + Vector3.up * 0.5f, damage, heavy || crit, crit ? new Color(1f, 0.82f, 0.25f) : Color.white, HitTags.Describe(tags));
+            if (kind == HitKind.Melee || kind == HitKind.Spin || kind == HitKind.Takedown)
+                FX.SlashArc(point, knockback, crit ? new Color(1f, 0.9f, 0.6f) : Color.white, heavy ? 1.4f : 1f);
             target.Visual.OnHit(knockback, heavy);
 
             if (IsLocalPlayer)
             {
-                HitStop.Trigger(hitStop);
-                if (CameraRig.Instance != null) CameraRig.Instance.AddShake(shake, knockback);
-                HUD.OnLocalHitConfirm(damage, heavy);
+                HitStop.Trigger(hitStop * (crit ? 1.3f : 1f));
+                if (CameraRig.Instance != null) CameraRig.Instance.AddShake(shake * (crit ? 1.2f : 1f), knockback);
+                if (CameraRig.Instance != null && (heavy || crit)) CameraRig.Instance.ImpactZoom(crit ? 1f : 0.6f);
+                HUD.OnLocalHitConfirm(damage, heavy || crit, tags);
             }
 
-            SubmitHitRpc(target.NetworkObjectId, damage, knockback, point, (byte)kind, fx);
+            SubmitHitRpc(target.NetworkObjectId, damage, knockback, point, (byte)kind, fx, tags);
         }
     }
 }

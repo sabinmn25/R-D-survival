@@ -1,0 +1,15 @@
+<Project>
+  <!-- Shared settings for the compile-check projects. UnityRef = folder with the extracted UnityEngine.Modules / Unity3D.SDK nupkgs (check.sh fills it). -->
+  <PropertyGroup>
+    <UnityRef Condition="'$(UnityRef)' == ''">$(HOME)/.cache/skylash-unityref</UnityRef>
+    <ScriptsDir>$(MSBuildThisFileDirectory)../../Assets/Skylash/Scripts</ScriptsDir>
+    <EditorDir>$(MSBuildThisFileDirectory)../../Assets/Skylash/Editor</EditorDir>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <CheckBuildRoot Condition="'$(CheckBuildRoot)' == ''">$(MSBuildThisFileDirectory).build</CheckBuildRoot>
+    <BaseOutputPath>$(CheckBuildRoot)/$(MSBuildProjectName)/bin/</BaseOutputPath>
+    <BaseIntermediateOutputPath>$(CheckBuildRoot)/$(MSBuildProjectName)/obj/</BaseIntermediateOutputPath>
+    <NoWarn>CS0067;CS0414;CS0649;CS0169</NoWarn>
+  </PropertyGroup>
+</Project>
