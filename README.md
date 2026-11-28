@@ -38,3 +38,7 @@ GitHub Actions가 `main` 브랜치의 변경 사항을 자동 배포합니다. �
 ```bash
 python3 -m http.server
 ```
+
+## Unity 액션 게임: SKYLASH
+
+`SkylashUnity/` 폴더에는 별도의 **Unity 6 온라인 PvP 와이어 액션 게임**이 들어 있습니다 (트윈 앵커 기어 / 웹 슬링어 슈트 / 로켓 브레이커 장비 선택, 참가 코드로 친구와 대전). 여는 방법과 빌드·접속 방법은 [`SkylashUnity/README.md`](SkylashUnity/README.md)를 보세요.
