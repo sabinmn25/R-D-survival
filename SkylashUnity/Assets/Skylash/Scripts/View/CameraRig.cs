@@ -20,7 +20,6 @@ namespace Skylash
         Vector3 m_Kick, m_KickVel;
         Vector3 m_Pivot;
         bool m_HasPivot;
-        float m_MenuAngle;
         AudioSource m_Wind;
         ParticleSystem m_SpeedLines;
         float m_DeathTime = -1f;
@@ -155,7 +154,7 @@ namespace Skylash
             transform.rotation *= Quaternion.Euler(0f, 0f, roll);
 
             m_FovKick = Mathf.MoveTowards(m_FovKick, 0f, dt * 25f);
-            float fovTarget = 72f + Mathf.Clamp(speed - 10f, 0f, 45f) * 0.6f;
+            float fovTarget = m_Target == null ? 40f : 72f + Mathf.Clamp(speed - 10f, 0f, 45f) * 0.6f;
             m_Fov = Util.Damp(m_Fov, fovTarget, 4f, dt);
             m_Cam.fieldOfView = m_Fov + m_FovKick;
 
@@ -204,11 +203,12 @@ namespace Skylash
 
         void MenuCam(float dt)
         {
-            m_MenuAngle += dt * 4f;
-            Vector3 pos = Quaternion.Euler(0f, m_MenuAngle, 0f) * new Vector3(0f, 0f, -125f) + Vector3.up * 62f;
-            Vector3 look = new Vector3(0f, 38f, 0f);
+            // title screen: framed on the showcase character on the spire ring, with a slow breathing drift
+            float t = Time.time;
+            Vector3 look = ArenaBuilder.ShowcasePoint + Vector3.up * 1.05f;
+            Vector3 pos = ArenaBuilder.ShowcaseCamera + new Vector3(Mathf.Sin(t * 0.23f) * 0.25f, Mathf.Sin(t * 0.31f) * 0.08f, 0f);
             transform.SetPositionAndRotation(pos, Quaternion.LookRotation(look - pos));
-            m_Fov = 60f;
+            m_Fov = 40f;
         }
     }
 }

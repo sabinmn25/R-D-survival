@@ -30,6 +30,7 @@ namespace Skylash
         public static bool ShowHelp;
         static float s_SpawnTime = -99f;
         static float s_CopiedTime = -9f;
+        static float s_ImpactTime = -9f;
 
         void Awake() => Instance = this;
 
@@ -41,12 +42,14 @@ namespace Skylash
             s_HitHeavy = heavy;
             s_Combo = Time.time - s_ComboTime < 1.6f ? s_Combo + 1 : 1;
             s_ComboTime = Time.time;
+            if (heavy) s_ImpactTime = Time.time;
             Sfx.Play2D(SfxId.Tick, 0.5f, heavy ? 0.8f : 1f);
         }
 
         public static void OnLocalKill(string victim)
         {
             s_KillMarker = Time.time;
+            s_ImpactTime = Time.time;
             Sfx.Play2D(SfxId.Kill, 0.7f);
             HitStop.Trigger(0.12f);
             Show("처치!", victim, UIStyle.Accent, 1.6f);
@@ -55,6 +58,7 @@ namespace Skylash
         public static void OnLocalHurt(float damage, Vector3 from)
         {
             s_HurtFlash = Time.time;
+            if (damage >= 18f) s_ImpactTime = Time.time;
             s_Hurt.Add(new HurtDir { From = from, Time = Time.time });
             if (s_Hurt.Count > 6) s_Hurt.RemoveAt(0);
         }
@@ -158,7 +162,7 @@ namespace Skylash
             if (InputReader.Held(GameKey.Scoreboard) || Time.time - s_MatchEndTime < 7.5f) DrawScoreboard(W, H);
             if (ShowHelp) DrawHelp(me, W, H);
             else if (Time.time - s_SpawnTime < 6f && !me.Dead.Value)
-                UIStyle.Label(new Rect(W * 0.5f - 400f, H - 255f, 800f, 30f), "F1 : 조작법   ·   Tab : 점수판   ·   1/2/3 : 장비 변경   ·   Esc : 메뉴", UIStyle.Center, new Color(1f, 1f, 1f, 0.75f));
+                UIStyle.Outlined(new Rect(W * 0.5f - 400f, H - 80f, 800f, 30f), "F1 : 조작법   ·   Tab : 점수판   ·   1/2/3 : 장비 변경   ·   Esc : 메뉴", UIStyle.Center, new Color(1f, 1f, 1f, 0.8f));
         }
 
         void DrawVignettes(PlayerNet me, float W, float H)
@@ -186,27 +190,52 @@ namespace Skylash
         void DrawCrosshair(PlayerNet me, float W, float H)
         {
             Vector2 c = new Vector2(W * 0.5f, H * 0.5f);
-            float spread = 6f + Mathf.Clamp(me.Motor.Speed * 0.2f, 0f, 10f);
-            Color col = new Color(1f, 1f, 1f, 0.9f);
-            UIStyle.Rect(new Rect(c.x - 2f, c.y - 2f, 4f, 4f), col);
-            UIStyle.Rect(new Rect(c.x - spread - 10f, c.y - 1f, 10f, 2f), col);
-            UIStyle.Rect(new Rect(c.x + spread, c.y - 1f, 10f, 2f), col);
-            UIStyle.Rect(new Rect(c.x - 1f, c.y + spread, 2f, 10f), col);
-            UIStyle.Rect(new Rect(c.x - 1f, c.y - spread - 10f, 2f, 10f), col);
+            float speed = me.Motor.Speed;
+            float spread = 7f + Mathf.Clamp(speed * 0.2f, 0f, 10f);
+            Color col = new Color(1f, 1f, 1f, 0.92f);
+            Color shadow = new Color(0f, 0f, 0f, 0.45f);
+            // ticks with a soft dark backing so they read on bright sky
+            for (int pass = 0; pass < 2; pass++)
+            {
+                Color k = pass == 0 ? shadow : col;
+                float g = pass == 0 ? 1f : 0f;
+                UIStyle.Rect(new Rect(c.x - 2f - g, c.y - 2f - g, 4f + g * 2f, 4f + g * 2f), k);
+                UIStyle.Rect(new Rect(c.x - spread - 11f - g, c.y - 1f - g, 11f + g * 2f, 2f + g * 2f), k);
+                UIStyle.Rect(new Rect(c.x + spread - g, c.y - 1f - g, 11f + g * 2f, 2f + g * 2f), k);
+                UIStyle.Rect(new Rect(c.x - 1f - g, c.y + spread - g, 2f + g * 2f, 11f + g * 2f), k);
+            }
 
-            float hm = 1f - (Time.time - s_HitMarker) / 0.18f;
-            float km = 1f - (Time.time - s_KillMarker) / 0.4f;
+            float hm = 1f - (Time.time - s_HitMarker) / 0.2f;
+            float km = 1f - (Time.time - s_KillMarker) / 0.45f;
             if (hm > 0f || km > 0f)
             {
                 bool kill = km > 0f;
                 float k = kill ? km : hm;
-                float size = (kill ? 22f : s_HitHeavy ? 17f : 13f) * (1f + (1f - k) * 0.3f);
-                Color mc = kill ? new Color(1f, 0.3f, 0.25f, k) : new Color(1f, 1f, 1f, k);
-                float w = kill ? 4f : 3f;
-                UIStyle.Line(c + new Vector2(-size, -size), c + new Vector2(-size * 0.35f, -size * 0.35f), w, mc);
-                UIStyle.Line(c + new Vector2(size, -size), c + new Vector2(size * 0.35f, -size * 0.35f), w, mc);
-                UIStyle.Line(c + new Vector2(-size, size), c + new Vector2(-size * 0.35f, size * 0.35f), w, mc);
-                UIStyle.Line(c + new Vector2(size, size), c + new Vector2(size * 0.35f, size * 0.35f), w, mc);
+                float size = (kill ? 24f : s_HitHeavy ? 19f : 14f) * (1f + (1f - k) * 0.35f);
+                Color mc = kill ? new Color(1f, 0.28f, 0.22f, k) : new Color(1f, 1f, 1f, k);
+                float w = kill ? 4.5f : 3f;
+                for (int i = 0; i < 4; i++)
+                {
+                    float sx = (i & 1) == 0 ? -1f : 1f, sy = (i & 2) == 0 ? -1f : 1f;
+                    UIStyle.Line(c + new Vector2(sx, sy) * size, c + new Vector2(sx, sy) * size * 0.38f, w + 2f, new Color(0f, 0f, 0f, k * 0.4f));
+                    UIStyle.Line(c + new Vector2(sx, sy) * size, c + new Vector2(sx, sy) * size * 0.38f, w, mc);
+                }
+            }
+
+            // impact lines on heavy hits / kills (manga-style focus lines)
+            float il = 1f - (Time.time - s_ImpactTime) / 0.16f;
+            if (il > 0f)
+            {
+                var rng = new System.Random(Mathf.FloorToInt(s_ImpactTime * 1000f));
+                for (int i = 0; i < 26; i++)
+                {
+                    float a = (float)rng.NextDouble() * Mathf.PI * 2f;
+                    Vector2 d = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+                    float r0 = Mathf.Lerp(300f, 420f, (float)rng.NextDouble());
+                    Vector2 p0 = c + new Vector2(d.x * r0 * 1.6f, d.y * r0);
+                    Vector2 p1 = c + new Vector2(d.x * 1300f, d.y * 800f);
+                    UIStyle.Line(p0, p1, 2f + (float)rng.NextDouble() * 5f, new Color(1f, 1f, 1f, il * 0.55f));
+                }
             }
 
             // combo counter
@@ -217,68 +246,107 @@ namespace Skylash
                 float a = Mathf.Clamp01((1.6f - since) / 0.4f);
                 var style = UIStyle.H1;
                 int oldSize = style.fontSize;
-                style.fontSize = Mathf.RoundToInt(44 * pop);
-                UIStyle.Label(new Rect(c.x + 70f, c.y - 80f, 300f, 60f), s_Combo + " HIT", style, new Color(1f, 0.8f, 0.25f, a));
+                style.fontSize = Mathf.RoundToInt(52 * pop);
+                UIStyle.Outlined(new Rect(c.x + 80f, c.y - 104f, 360f, 70f), s_Combo + " HIT", style, new Color(1f, 0.82f, 0.28f, a), 3f);
                 style.fontSize = oldSize;
+                UIStyle.Outlined(new Rect(c.x + 84f, c.y - 44f, 200f, 24f), "COMBO", UIStyle.Small, new Color(1f, 1f, 1f, a * 0.85f));
+                UIStyle.Rect(new Rect(c.x + 84f, c.y - 18f, 120f * Mathf.Clamp01(1f - since / 1.6f), 3f), new Color(1f, 0.82f, 0.28f, a));
             }
 
-            // speed + speed damage
-            float speed = me.Motor.Speed;
-            string sp = Mathf.RoundToInt(speed) + " m/s";
-            if (me.KitValue == KitId.TwinAnchor)
+            // speed readout + speed damage
+            float sa = Mathf.Clamp01((speed - 4f) / 10f);
+            if (sa > 0f)
             {
-                float mult = Kits.SpeedMultiplier(KitId.TwinAnchor, speed);
-                if (mult > 1.05f) sp += "   <color=#FFD166>데미지 x" + mult.ToString("0.0") + "</color>";
+                UIStyle.Outlined(new Rect(c.x + 36f, c.y + 22f, 200f, 30f), Mathf.RoundToInt(speed) + " m/s", UIStyle.Small, new Color(1f, 1f, 1f, sa));
+                if (me.KitValue == KitId.TwinAnchor)
+                {
+                    float mult = Kits.SpeedMultiplier(KitId.TwinAnchor, speed);
+                    if (mult > 1.05f) UIStyle.Outlined(new Rect(c.x + 36f, c.y + 46f, 260f, 30f), "데미지 x" + mult.ToString("0.0"), UIStyle.Small, new Color(1f, 0.82f, 0.4f, sa));
+                }
             }
-            UIStyle.Label(new Rect(c.x + 40f, c.y + 26f, 400f, 30f), sp, UIStyle.Small, new Color(1f, 1f, 1f, Mathf.Clamp01((speed - 4f) / 10f)));
 
             if (me.Combat.ChargingUppercut)
             {
                 UIStyle.Bar(new Rect(c.x - 60f, c.y + 40f, 120f, 8f), me.Combat.UppercutCharge01, UIStyle.Accent, new Color(0, 0, 0, 0.5f));
             }
             if (me.Motor.Snared)
-                UIStyle.Label(new Rect(c.x - 200f, c.y + 60f, 400f, 30f), "거미줄에 걸림! (둔화 · 와이어 봉인)", UIStyle.Center, new Color(1f, 1f, 1f, 0.9f));
+                UIStyle.Outlined(new Rect(c.x - 250f, c.y + 64f, 500f, 30f), "거미줄에 걸림! (둔화 · 와이어 봉인)", UIStyle.Center, new Color(1f, 1f, 1f, 0.95f));
         }
 
         void DrawBottom(PlayerNet me, float W, float H)
         {
-            float bw = 560f;
-            float x = W * 0.5f - bw * 0.5f;
-            float y = H - 120f;
-            UIStyle.PanelRect(new Rect(x - 16f, y - 46f, bw + 32f, 130f), UIStyle.PanelColor);
-
-            KitInfo info = Kits.Info(me.KitValue);
-            UIStyle.Label(new Rect(x, y - 40f, 360f, 32f), info.Name, UIStyle.H2, info.Accent);
+            KitId kit = me.KitValue;
+            KitInfo info = Kits.Info(kit);
             float hp = me.Health.Value;
-            UIStyle.Label(new Rect(x + bw - 200f, y - 40f, 200f, 32f), Mathf.CeilToInt(hp) + " / " + Mathf.RoundToInt(Kits.MaxHealth), UIStyle.H2, Color.white);
-            if (me.PendingKit != me.KitValue)
-                UIStyle.Label(new Rect(x + 230f, y - 34f, 300f, 26f), "다음 부활: " + Kits.Info(me.PendingKit).Name, UIStyle.Small, UIStyle.Muted);
 
-            Rect hpRect = new Rect(x, y, bw, 24f);
-            UIStyle.Rect(hpRect, new Color(0f, 0f, 0f, 0.6f));
-            UIStyle.Rect(new Rect(x, y, bw * Mathf.Clamp01(s_GhostHp / Kits.MaxHealth), 24f), new Color(1f, 1f, 1f, 0.85f));
-            Color hpCol = Color.Lerp(UIStyle.Danger, Util.Hex("#4CD964"), Mathf.Clamp01((hp - 20f) / 60f));
-            UIStyle.Rect(new Rect(x, y, bw * Mathf.Clamp01(hp / Kits.MaxHealth), 24f), hpCol);
-            for (int i = 1; i < 10; i++) UIStyle.Rect(new Rect(x + bw * i / 10f, y, 2f, 24f), new Color(0f, 0f, 0f, 0.35f));
+            // ---- left: kit badge + health
+            float x = 40f, y = H - 156f;
+            UIStyle.PanelRect(new Rect(x - 12f, y - 14f, 620f, 142f), new Color(0.04f, 0.05f, 0.08f, 0.62f));
+            Rect badge = new Rect(x, y, 96f, 96f);
+            UIStyle.PanelRect(badge, new Color(info.Accent.r * 0.32f, info.Accent.g * 0.32f, info.Accent.b * 0.32f, 0.95f));
+            UIStyle.Outline(badge, info.Accent);
+            UIStyle.KitGlyph(new Rect(x + 14f, y + 14f, 68f, 68f), kit, info.Accent);
 
-            string resName = me.KitValue == KitId.TwinAnchor ? "가스" : me.KitValue == KitId.RocketBreaker ? "연료" : "웹 집";
+            float bx = x + 116f, bw = 470f;
+            UIStyle.Label(new Rect(bx, y - 4f, 320f, 34f), info.Name, UIStyle.H2, info.Accent);
+            var big = UIStyle.H1;
+            UIStyle.Label(new Rect(bx + bw - 170f, y - 14f, 110f, 50f), Mathf.CeilToInt(hp).ToString(), big, Color.white);
+            UIStyle.Label(new Rect(bx + bw - 66f, y + 2f, 80f, 30f), "/ " + Mathf.RoundToInt(Kits.MaxHealth), UIStyle.Small, UIStyle.Muted);
+
+            // segmented HP bar with damage ghost
+            float hy = y + 40f, hh = 22f;
+            int segs = 10;
+            float gap = 3f, sw = (bw - gap * (segs - 1)) / segs;
+            Color hpCol = Color.Lerp(UIStyle.Danger, Util.Hex("#5BE37D"), Mathf.Clamp01((hp - 20f) / 60f));
+            for (int i = 0; i < segs; i++)
+            {
+                float sx = bx + i * (sw + gap);
+                float segMin = Kits.MaxHealth * i / segs, segMax = Kits.MaxHealth * (i + 1) / segs;
+                float fill = Mathf.Clamp01((hp - segMin) / (segMax - segMin));
+                float ghost = Mathf.Clamp01((s_GhostHp - segMin) / (segMax - segMin));
+                UIStyle.Rect(new Rect(sx, hy, sw, hh), new Color(0f, 0f, 0f, 0.55f));
+                if (ghost > 0f) UIStyle.Rect(new Rect(sx, hy, sw * ghost, hh), new Color(1f, 0.95f, 0.85f, 0.9f));
+                if (fill > 0f)
+                {
+                    UIStyle.Rect(new Rect(sx, hy, sw * fill, hh), hpCol);
+                    UIStyle.Rect(new Rect(sx, hy, sw * fill, 5f), new Color(1f, 1f, 1f, 0.25f));
+                }
+            }
+
+            string resName = kit == KitId.TwinAnchor ? "가스" : kit == KitId.RocketBreaker ? "연료" : "웹 집";
             float res = me.Motor.Resource / PlayerMotor.MaxResource;
-            UIStyle.Label(new Rect(x, y + 30f, 80f, 24f), resName, UIStyle.Small, UIStyle.Muted, false);
-            UIStyle.Bar(new Rect(x + 80f, y + 37f, bw - 80f, 12f), res, me.KitValue == KitId.RocketBreaker ? UIStyle.Accent : UIStyle.Accent2, new Color(0f, 0f, 0f, 0.55f));
+            UIStyle.Label(new Rect(bx, hy + 30f, 70f, 24f), resName, UIStyle.Small, UIStyle.Muted, false);
+            UIStyle.Rect(new Rect(bx + 66f, hy + 38f, bw - 66f, 10f), new Color(0f, 0f, 0f, 0.55f));
+            Color resCol = kit == KitId.RocketBreaker ? UIStyle.Accent : UIStyle.Accent2;
+            if (res < 0.2f && kit != KitId.WebSlinger) resCol = Color.Lerp(resCol, UIStyle.Danger, 0.5f + 0.5f * Mathf.Sin(Time.time * 10f));
+            UIStyle.Rect(new Rect(bx + 66f, hy + 38f, (bw - 66f) * res, 10f), resCol);
 
-            // cooldown chips
-            float cy = y + 56f;
-            Chip(new Rect(x, cy, 130f, 22f), "Shift 대시", me.Motor.DashCooldown01);
-            string special = me.KitValue == KitId.TwinAnchor ? "우클릭 회전베기" : me.KitValue == KitId.WebSlinger ? "우클릭 거미줄" : "우클릭 내려찍기";
-            Chip(new Rect(x + 140f, cy, 170f, 22f), special, me.Combat.SpecialCooldown01);
-            if (me.KitValue == KitId.RocketBreaker) Chip(new Rect(x + 320f, cy, 130f, 22f), "Q/E 작살", me.Combat.HookCooldown01);
-        }
+            if (me.PendingKit != kit)
+                UIStyle.Outlined(new Rect(x, y - 46f, 600f, 28f), "다음 부활 때 장비: " + Kits.Info(me.PendingKit).Name, UIStyle.Small, new Color(1f, 1f, 1f, 0.9f));
 
-        static void Chip(Rect r, string label, float cd01)
-        {
-            UIStyle.Rect(r, new Color(1f, 1f, 1f, 0.08f));
-            if (cd01 > 0f) UIStyle.Rect(new Rect(r.x, r.y, r.width * cd01, r.height), new Color(0f, 0f, 0f, 0.55f));
-            UIStyle.Label(new Rect(r.x + 6f, r.y + 1f, r.width, r.height), label, UIStyle.Tiny, cd01 > 0f ? UIStyle.Muted : Color.white, false);
+            // ---- right: ability slots
+            var slots = new List<(string key, string name, float left, float max)>();
+            slots.Add(("Shift", kit == KitId.TwinAnchor ? "가스 대시" : kit == KitId.WebSlinger ? "웹 집" : "로켓 돌진", me.Motor.DashCooldownLeft, PlayerMotor.DashCooldownFor(kit)));
+            slots.Add(("우클릭", kit == KitId.TwinAnchor ? "회전 베기" : kit == KitId.WebSlinger ? "거미줄 사격" : "내려찍기", me.Combat.SpecialCooldownLeft, kit == KitId.TwinAnchor ? 1.1f : kit == KitId.WebSlinger ? 2.2f : 1f));
+            slots.Add(("Q / E", kit == KitId.TwinAnchor ? "앵커" : kit == KitId.WebSlinger ? "스윙" : "작살", kit == KitId.RocketBreaker ? me.Combat.HookCooldownLeft : 0f, 3f));
+            float size = 92f, sg = 14f;
+            float sx0 = W - 40f - slots.Count * size - (slots.Count - 1) * sg;
+            for (int i = 0; i < slots.Count; i++)
+            {
+                var s = slots[i];
+                Rect r = new Rect(sx0 + i * (size + sg), H - 40f - size, size, size);
+                bool ready = s.left <= 0.01f;
+                UIStyle.PanelRect(r, new Color(0.04f, 0.05f, 0.08f, 0.72f));
+                if (!ready)
+                {
+                    float f = Mathf.Clamp01(s.left / s.max);
+                    UIStyle.Rect(new Rect(r.x + 3f, r.y + 3f + (r.height - 6f) * (1f - f), r.width - 6f, (r.height - 6f) * f), new Color(0f, 0f, 0f, 0.55f));
+                    UIStyle.Outlined(new Rect(r.x, r.y + 18f, r.width, 40f), s.left.ToString("0.0"), UIStyle.Center, Color.white);
+                }
+                else UIStyle.Outline(r, new Color(info.Accent.r, info.Accent.g, info.Accent.b, 0.9f));
+                UIStyle.Label(new Rect(r.x + 8f, r.y + 4f, r.width, 20f), s.key, UIStyle.Tiny, ready ? info.Accent : UIStyle.Muted, false);
+                UIStyle.Label(new Rect(r.x, r.y + r.height - 32f, r.width, 26f), s.name, UIStyle.Center, ready ? Color.white : UIStyle.Muted);
+            }
         }
 
         void DrawHurtArrows(PlayerNet me, float W, float H)
@@ -330,16 +398,19 @@ namespace Skylash
 
         void DrawTop(PlayerNet me, float W, float H)
         {
-            // match status
+            // score
             PlayerNet leader = null;
             foreach (var p in PlayerNet.All) if (p != null && p.IsSpawned && (leader == null || p.Kills.Value > leader.Kills.Value)) leader = p;
-            string lead = leader != null && leader.Kills.Value > 0 ? "선두 " + leader.DisplayName + " (" + leader.Kills.Value + ")" : "선두 없음";
-            Rect top = new Rect(W * 0.5f - 260f, 14f, 520f, 64f);
-            UIStyle.PanelRect(top, UIStyle.PanelColor);
-            UIStyle.Label(new Rect(top.x, top.y + 4f, top.width, 30f), "내 킬 " + me.Kills.Value + " / " + s_MatchTarget + "   ·   데스 " + me.Deaths.Value, UIStyle.Center, Color.white);
-            UIStyle.Label(new Rect(top.x, top.y + 34f, top.width, 26f), lead, UIStyle.Center, UIStyle.Muted, false);
+            Rect top = new Rect(W * 0.5f - 170f, 16f, 340f, 84f);
+            UIStyle.PanelRect(top, new Color(0.04f, 0.05f, 0.08f, 0.66f));
+            UIStyle.Label(new Rect(top.x, top.y + 2f, top.width, 50f), me.Kills.Value + "<size=26><color=#9AA3B5>  /  " + s_MatchTarget + " 킬</color></size>", Big40(), Color.white);
+            float prog = Mathf.Clamp01(me.Kills.Value / (float)s_MatchTarget);
+            UIStyle.Rect(new Rect(top.x + 20f, top.y + 54f, top.width - 40f, 5f), new Color(1f, 1f, 1f, 0.12f));
+            UIStyle.Rect(new Rect(top.x + 20f, top.y + 54f, (top.width - 40f) * prog, 5f), UIStyle.Accent);
+            string lead = leader != null && leader.Kills.Value > 0 ? (leader == me ? "현재 1위!" : "1위  " + leader.DisplayName + " · " + leader.Kills.Value + "킬") : "데스 " + me.Deaths.Value;
+            UIStyle.Label(new Rect(top.x, top.y + 60f, top.width, 22f), lead, UIStyle.Tiny, UIStyle.Muted, false);
 
-            // connection info
+            // connection info (compact chip)
             var nl = NetLauncher.Instance;
             var nm = NetworkManager.Singleton;
             if (nl != null && nm != null)
@@ -349,13 +420,13 @@ namespace Skylash
                 {
                     case NetLauncher.Mode.CodeHost:
                     case NetLauncher.Mode.CodeClient:
-                        line = "참가 코드  <b><color=#FFD166>" + nl.JoinCode + "</color></b>   (C: 복사" + (Time.time - s_CopiedTime < 1.5f ? " — 복사됨!" : "") + ")";
+                        line = "참가 코드 <b><color=#FFD166>" + nl.JoinCode + "</color></b>" + (Time.time - s_CopiedTime < 1.5f ? "  복사됨!" : "  <color=#9AA3B5>(C 복사)</color>");
                         break;
                     case NetLauncher.Mode.DirectHost:
-                        line = "IP 호스트 · 내 IP: " + NetLauncher.LocalIpHint();
+                        line = "IP 호스트 · " + NetLauncher.LocalIpHint();
                         break;
                     case NetLauncher.Mode.Practice:
-                        line = "연습 모드 (Esc → 봇 추가/제거)";
+                        line = "연습 모드 <color=#9AA3B5>(Esc → 봇 추가/제거)</color>";
                         break;
                     default:
                         line = "IP 접속";
@@ -364,32 +435,41 @@ namespace Skylash
                 string ping = "";
                 if (!nm.IsServer && nm.NetworkConfig.NetworkTransport != null)
                 {
-                    try { ping = "   ·   핑 " + nm.NetworkConfig.NetworkTransport.GetCurrentRtt(NetworkManager.ServerClientId) + "ms"; }
+                    try { ping = " · 핑 " + nm.NetworkConfig.NetworkTransport.GetCurrentRtt(NetworkManager.ServerClientId) + "ms"; }
                     catch (System.Exception) { ping = ""; }
                 }
-                Rect r = new Rect(14f, 14f, 620f, 62f);
-                UIStyle.PanelRect(r, UIStyle.PanelColor);
-                UIStyle.Label(new Rect(r.x + 14f, r.y + 6f, r.width - 20f, 28f), line, UIStyle.Small, Color.white, false);
-                UIStyle.Label(new Rect(r.x + 14f, r.y + 32f, r.width - 20f, 26f), "플레이어 " + nl.PlayerCount + "명" + (MatchDirector.Instance != null && MatchDirector.Instance.BotCount > 0 ? " + 봇 " + MatchDirector.Instance.BotCount : "") + ping, UIStyle.Tiny, UIStyle.Muted, false);
+                Rect r = new Rect(20f, 18f, 470f, 56f);
+                UIStyle.PanelRect(r, new Color(0.04f, 0.05f, 0.08f, 0.62f));
+                UIStyle.Label(new Rect(r.x + 14f, r.y + 5f, r.width - 20f, 26f), line, UIStyle.Small, Color.white, false);
+                UIStyle.Label(new Rect(r.x + 14f, r.y + 30f, r.width - 20f, 22f), "플레이어 " + nl.PlayerCount + "명" + (MatchDirector.Instance != null && MatchDirector.Instance.BotCount > 0 ? " + 봇 " + MatchDirector.Instance.BotCount : "") + ping, UIStyle.Tiny, UIStyle.Muted, false);
             }
+        }
+
+        static GUIStyle s_Big40;
+        static GUIStyle Big40()
+        {
+            if (s_Big40 == null) s_Big40 = new GUIStyle(UIStyle.CenterBig) { fontSize = 42 };
+            return s_Big40;
         }
 
         void DrawFeed(float W)
         {
-            float y = 96f;
+            float y = 18f;
             for (int i = s_Feed.Count - 1; i >= 0; i--)
             {
                 var e = s_Feed[i];
                 float age = Time.time - e.Time;
                 if (age > 7f) continue;
                 float a = Mathf.Clamp01((7f - age) / 1f);
+                float slide = Mathf.Clamp01(age / 0.15f);
                 string verb = KindVerb(e.Kind);
                 string text = string.IsNullOrEmpty(e.Killer)
-                    ? "<color=#" + ColorUtility.ToHtmlStringRGB(e.VC) + ">" + e.Victim + "</color>  " + verb
-                    : "<color=#" + ColorUtility.ToHtmlStringRGB(e.KC) + ">" + e.Killer + "</color>  " + verb + "  <color=#" + ColorUtility.ToHtmlStringRGB(e.VC) + ">" + e.Victim + "</color>";
-                Rect r = new Rect(W - 470f, y, 456f, 34f);
-                UIStyle.PanelRect(r, new Color(0.05f, 0.06f, 0.09f, 0.7f * a));
-                UIStyle.Label(new Rect(r.x + 12f, r.y + 5f, r.width - 16f, 26f), text, UIStyle.Small, new Color(1f, 1f, 1f, a), false);
+                    ? "<color=#" + ColorUtility.ToHtmlStringRGB(e.VC) + ">" + e.Victim + "</color>  <color=#9AA3B5>" + verb + "</color>"
+                    : "<b><color=#" + ColorUtility.ToHtmlStringRGB(e.KC) + ">" + e.Killer + "</color></b>  <color=#9AA3B5>" + verb + "</color>  <color=#" + ColorUtility.ToHtmlStringRGB(e.VC) + ">" + e.Victim + "</color>";
+                Rect r = new Rect(W - 450f + (1f - slide) * 60f, y, 430f, 34f);
+                UIStyle.PanelRect(r, new Color(0.04f, 0.05f, 0.08f, 0.66f * a));
+                UIStyle.Rect(new Rect(r.x, r.y + 6f, 4f, r.height - 12f), new Color(e.KC.r, e.KC.g, e.KC.b, a));
+                UIStyle.Label(new Rect(r.x + 14f, r.y + 6f, r.width - 18f, 26f), text, UIStyle.Small, new Color(1f, 1f, 1f, a), false);
                 y += 40f;
             }
         }
@@ -480,14 +560,16 @@ namespace Skylash
                 if (p == null || p == me || !p.IsAlive) continue;
                 Vector3 head = p.Visual.HeadPosition;
                 float dist = Vector3.Distance(cam.transform.position, head);
-                if (dist > 160f) continue;
+                if (dist > 170f) continue;
                 Vector3 sp = cam.WorldToScreenPoint(head);
                 if (sp.z <= 0f) continue;
                 Vector2 g = UIStyle.ScreenToGui(sp);
-                float a = Mathf.Clamp01((160f - dist) / 40f);
-                float w = 120f;
-                UIStyle.Label(new Rect(g.x - 150f, g.y - 40f, 300f, 26f), p.DisplayName, UIStyle.Center, new Color(p.PlayerColor.r, p.PlayerColor.g, p.PlayerColor.b, a));
-                UIStyle.Bar(new Rect(g.x - w * 0.5f, g.y - 10f, w, 7f), p.Health.Value / Kits.MaxHealth, new Color(1f, 0.3f, 0.3f, a), new Color(0f, 0f, 0f, 0.5f * a));
+                float a = Mathf.Clamp01((170f - dist) / 40f);
+                float w = 110f;
+                Color pc = p.PlayerColor;
+                UIStyle.Outlined(new Rect(g.x - 150f, g.y - 44f, 300f, 26f), p.DisplayName, UIStyle.Center, new Color(pc.r, pc.g, pc.b, a), 1.5f);
+                UIStyle.Rect(new Rect(g.x - w * 0.5f - 1f, g.y - 15f, w + 2f, 8f), new Color(0f, 0f, 0f, 0.6f * a));
+                UIStyle.Rect(new Rect(g.x - w * 0.5f, g.y - 14f, w * Mathf.Clamp01(p.Health.Value / Kits.MaxHealth), 6f), new Color(1f, 0.32f, 0.3f, a));
             }
         }
 
@@ -506,8 +588,8 @@ namespace Skylash
                 Vector2 g = UIStyle.ScreenToGui(sp);
                 float pop = 1f + Mathf.Clamp01(1f - age / 0.12f) * 0.8f;
                 float a = Mathf.Clamp01((1.1f - age) / 0.35f);
-                style.fontSize = Mathf.RoundToInt((n.Big ? 44f : 30f) * pop);
-                UIStyle.Label(new Rect(g.x - 100f, g.y - 30f, 200f, 60f), Mathf.RoundToInt(n.Value).ToString(), style, new Color(n.Color.r, n.Color.g, n.Color.b, a));
+                style.fontSize = Mathf.RoundToInt((n.Big ? 46f : 32f) * pop);
+                UIStyle.Outlined(new Rect(g.x - 100f, g.y - 30f, 200f, 60f), Mathf.RoundToInt(n.Value).ToString(), style, new Color(n.Color.r, n.Color.g, n.Color.b, a), n.Big ? 3f : 2f);
             }
             style.fontSize = oldSize;
         }

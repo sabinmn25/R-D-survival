@@ -11,7 +11,7 @@ namespace Skylash
     {
         public static FX Instance;
 
-        ParticleSystem m_Sparks, m_Flash, m_RingBill, m_RingGround, m_Dust, m_Puff, m_Flame, m_Shards, m_Smoke;
+        ParticleSystem m_Sparks, m_Flash, m_RingBill, m_RingGround, m_Dust, m_Puff, m_Flame, m_Shards, m_Smoke, m_Star;
 
         public struct DamageNumber
         {
@@ -50,9 +50,12 @@ namespace Skylash
             MaterialLib.Init();
             var soft = MaterialLib.NewEffect(MaterialLib.SoftCircle);
             var ring = MaterialLib.NewEffect(MaterialLib.Ring);
-            var streak = MaterialLib.NewEffect(MaterialLib.Streak);
+            var addSoft = MaterialLib.NewAdditive(MaterialLib.SoftCircle);
+            var addRing = MaterialLib.NewAdditive(MaterialLib.Ring);
+            var addStreak = MaterialLib.NewAdditive(MaterialLib.Streak);
+            var addStar = MaterialLib.NewAdditive(MaterialLib.Star);
 
-            m_Sparks = MakeSystem("Sparks", streak, 600, ParticleSystemRenderMode.Stretch, 0.6f);
+            m_Sparks = MakeSystem("Sparks", addStreak, 600, ParticleSystemRenderMode.Stretch, 0.6f);
             {
                 var main = m_Sparks.main;
                 main.startLifetime = new ParticleSystem.MinMaxCurve(0.12f, 0.32f);
@@ -63,7 +66,7 @@ namespace Skylash
                 sol.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0, 1, 1, 0));
             }
 
-            m_Flash = MakeSystem("Flash", soft, 64, ParticleSystemRenderMode.Billboard, 0f);
+            m_Flash = MakeSystem("Flash", addSoft, 64, ParticleSystemRenderMode.Billboard, 0f);
             {
                 var main = m_Flash.main;
                 main.startLifetime = 0.09f;
@@ -72,7 +75,7 @@ namespace Skylash
                 sol.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.EaseInOut(0, 1, 1, 0));
             }
 
-            m_RingBill = MakeSystem("RingBillboard", ring, 64, ParticleSystemRenderMode.Billboard, 0f);
+            m_RingBill = MakeSystem("RingBillboard", addRing, 64, ParticleSystemRenderMode.Billboard, 0f);
             {
                 var main = m_RingBill.main;
                 main.startLifetime = 0.22f;
@@ -142,6 +145,16 @@ namespace Skylash
                 var sol = m_Shards.sizeOverLifetime;
                 sol.enabled = true;
                 sol.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0, 1, 1, 0));
+            }
+
+            m_Star = MakeSystem("ImpactStar", addStar, 32, ParticleSystemRenderMode.Billboard, 0f);
+            {
+                var main = m_Star.main;
+                main.startLifetime = 0.11f;
+                var sol = m_Star.sizeOverLifetime;
+                sol.enabled = true;
+                sol.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.EaseInOut(0, 1f, 1, 0.3f));
+                FadeOut(m_Star);
             }
 
             m_Smoke = MakeSystem("Smoke", soft, 300, ParticleSystemRenderMode.Billboard, -0.1f);
@@ -238,8 +251,20 @@ namespace Skylash
                 Vector3 v = (dir * 0.7f + Random.insideUnitSphere).normalized * Random.Range(3f, 9f);
                 Emit(m_Shards, point, v, Random.Range(0.12f, 0.25f), Color.Lerp(victimColor, Color.white, 0.25f));
             }
-            Emit(m_Flash, point, Vector3.zero, 1.4f + power * 0.9f, new Color(1f, 1f, 1f, 0.95f));
-            Emit(m_RingBill, point, Vector3.zero, 2.2f + power * 1.6f, new Color(1f, 0.92f, 0.75f, 0.9f));
+            Emit(m_Flash, point, Vector3.zero, 0.8f + power * 0.5f, new Color(1f, 0.95f, 0.85f, 0.9f));
+            Emit(m_RingBill, point, Vector3.zero, 1.1f + power * 0.9f, new Color(1f, 0.9f, 0.7f, 0.85f));
+            if (power >= 1.3f)
+            {
+                var p = new ParticleSystem.EmitParams
+                {
+                    position = point,
+                    startSize = 1.6f + power * 1.1f,
+                    startColor = new Color(1f, 0.97f, 0.9f, 1f),
+                    rotation = Random.Range(0f, 90f),
+                    applyShapeToPosition = false,
+                };
+                m_Star.Emit(p, 1);
+            }
         }
 
         public static void Dust(Vector3 pos, int count, float speed, float size = 1.2f)

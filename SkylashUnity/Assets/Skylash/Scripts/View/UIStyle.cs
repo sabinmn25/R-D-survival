@@ -8,7 +8,7 @@ namespace Skylash
     public static class UIStyle
     {
         public static Font Font;
-        public static Texture2D Pixel, Rounded, RoundedOutline, Vignette;
+        public static Texture2D Pixel, Rounded, RoundedOutline, Vignette, FadeTex;
         public static GUIStyle Title, H1, H2, Body, Small, Tiny, Center, CenterBig, Button, ButtonBig, Field, Panel, Box, Num, Toggle;
 
         public static readonly Color Accent = Util.Hex("#FF7A2F");
@@ -40,8 +40,11 @@ namespace Skylash
             Rounded = RoundedTex(32, 10, false);
             RoundedOutline = RoundedTex(32, 10, true);
             Vignette = MakeVignette(128);
+            FadeTex = new Texture2D(256, 1, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            for (int i = 0; i < 256; i++) FadeTex.SetPixel(i, 0, new Color(1f, 1f, 1f, Mathf.SmoothStep(1f, 0f, i / 255f)));
+            FadeTex.Apply();
 
-            Title = Make(96, FontStyle.Bold, TextAnchor.MiddleLeft);
+            Title = Make(112, FontStyle.Bold, TextAnchor.MiddleLeft);
             H1 = Make(40, FontStyle.Bold, TextAnchor.MiddleLeft);
             H2 = Make(28, FontStyle.Bold, TextAnchor.MiddleLeft);
             Body = Make(22, FontStyle.Normal, TextAnchor.UpperLeft);
@@ -118,6 +121,16 @@ namespace Skylash
             GUI.color = old;
         }
 
+        /// <summary>Horizontal fade: opaque at the left edge (fromLeft) or at the right edge.</summary>
+        public static void Fade(Rect r, Color c, bool fromLeft)
+        {
+            var old = GUI.color;
+            GUI.color = c;
+            if (fromLeft) GUI.DrawTexture(r, FadeTex, ScaleMode.StretchToFill);
+            else GUI.DrawTextureWithTexCoords(r, FadeTex, new Rect(1f, 0f, -1f, 1f));
+            GUI.color = old;
+        }
+
         public static void PanelRect(Rect r, Color c)
         {
             var old = GUI.color;
@@ -156,6 +169,57 @@ namespace Skylash
             GUI.backgroundColor = old;
             if (clicked) Sfx.Play2D(SfxId.Click, 0.6f);
             return clicked;
+        }
+
+        /// <summary>Text with a dark outline (8 offsets) so it reads on any background.</summary>
+        public static void Outlined(Rect r, string text, GUIStyle style, Color c, float thickness = 2f)
+        {
+            var old = style.normal.textColor;
+            style.normal.textColor = new Color(0.05f, 0.04f, 0.06f, c.a * 0.9f);
+            for (int i = 0; i < 8; i++)
+            {
+                float a = i * Mathf.PI * 0.25f;
+                GUI.Label(new Rect(r.x + Mathf.Cos(a) * thickness, r.y + Mathf.Sin(a) * thickness, r.width, r.height), text, style);
+            }
+            style.normal.textColor = c;
+            GUI.Label(r, text, style);
+            style.normal.textColor = old;
+        }
+
+        /// <summary>Simple vector icon for each kit, drawn inside a square.</summary>
+        public static void KitGlyph(Rect r, KitId kit, Color c)
+        {
+            Vector2 o = new Vector2(r.x, r.y);
+            float s = r.width;
+            Vector2 P(float x, float y) => o + new Vector2(x * s, y * s);
+            switch (kit)
+            {
+                case KitId.TwinAnchor: // crossed blades
+                    Line(P(0.22f, 0.8f), P(0.78f, 0.2f), s * 0.07f, c);
+                    Line(P(0.22f, 0.2f), P(0.78f, 0.8f), s * 0.07f, c);
+                    Line(P(0.16f, 0.66f), P(0.36f, 0.86f), s * 0.06f, c);
+                    Line(P(0.64f, 0.86f), P(0.84f, 0.66f), s * 0.06f, c);
+                    break;
+                case KitId.WebSlinger: // web
+                    for (int i = 0; i < 3; i++)
+                    {
+                        float a = i * Mathf.PI / 3f;
+                        Vector2 d = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * 0.36f;
+                        Line(P(0.5f - d.x, 0.5f - d.y), P(0.5f + d.x, 0.5f + d.y), s * 0.045f, c);
+                    }
+                    for (int ring = 1; ring <= 2; ring++)
+                        for (int i = 0; i < 6; i++)
+                        {
+                            float a0 = i * Mathf.PI / 3f, a1 = (i + 1) * Mathf.PI / 3f, rr = 0.15f * ring;
+                            Line(P(0.5f + Mathf.Cos(a0) * rr, 0.5f + Mathf.Sin(a0) * rr), P(0.5f + Mathf.Cos(a1) * rr, 0.5f + Mathf.Sin(a1) * rr), s * 0.035f, c);
+                        }
+                    break;
+                default: // hammer
+                    Line(P(0.5f, 0.86f), P(0.5f, 0.36f), s * 0.08f, c);
+                    Rect(new Rect(o.x + s * 0.2f, o.y + s * 0.14f, s * 0.6f, s * 0.24f), c);
+                    Rect(new Rect(o.x + s * 0.44f, o.y + s * 0.18f, s * 0.12f, s * 0.16f), new Color(c.r * 0.5f, c.g * 0.5f, c.b * 0.5f, c.a));
+                    break;
+            }
         }
 
         public static void Bar(Rect r, float value01, Color fill, Color back)

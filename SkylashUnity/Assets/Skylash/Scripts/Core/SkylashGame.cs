@@ -23,7 +23,12 @@ namespace Skylash
             FX.Create(transform);
             ArenaBuilder.Build();
             SetupLighting();
-            CameraRig.Create();
+            var rig = CameraRig.Create();
+            var cam = rig.GetComponent<Camera>();
+            cam.clearFlags = CameraClearFlags.SolidColor; // the SkyDome replaces the skybox
+            cam.backgroundColor = SkyDome.Horizon;
+            SkyDome.Create(transform);
+            MenuShowcase.Create(transform);
 
             if (GetComponent<HUD>() == null) gameObject.AddComponent<HUD>();
             if (GetComponent<MenuUI>() == null) gameObject.AddComponent<MenuUI>();
@@ -40,34 +45,29 @@ namespace Skylash
                 sun = go.AddComponent<Light>();
                 sun.type = LightType.Directional;
             }
-            sun.transform.rotation = Quaternion.Euler(48f, -35f, 0f);
-            sun.color = new Color(1f, 0.94f, 0.84f);
-            sun.intensity = 1.25f;
+            // golden hour: low warm sun, long soft shadows, cool sky fill
+            sun.transform.rotation = Quaternion.LookRotation(SkyDome.SunDirection);
+            sun.color = new Color(1f, 0.84f, 0.66f);
+            sun.intensity = 1.45f;
             sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = 0.8f;
+            sun.shadowStrength = 0.82f;
+            sun.shadowBias = 0.04f;
+            sun.shadowNormalBias = 0.3f;
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.55f, 0.66f, 0.82f);
-            RenderSettings.ambientEquatorColor = new Color(0.52f, 0.5f, 0.5f);
-            RenderSettings.ambientGroundColor = new Color(0.28f, 0.26f, 0.24f);
+            RenderSettings.ambientSkyColor = new Color(0.58f, 0.65f, 0.8f);
+            RenderSettings.ambientEquatorColor = new Color(0.7f, 0.6f, 0.55f);
+            RenderSettings.ambientGroundColor = new Color(0.4f, 0.34f, 0.32f);
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = new Color(0.66f, 0.76f, 0.88f);
-            RenderSettings.fogStartDistance = 120f;
-            RenderSettings.fogEndDistance = 520f;
+            RenderSettings.fogColor = SkyDome.FogColor;
+            RenderSettings.fogStartDistance = 60f;
+            RenderSettings.fogEndDistance = 700f;
             RenderSettings.sun = sun;
 
-            var sky = RenderSettings.skybox;
-            if (sky != null)
-            {
-                if (sky.HasProperty("_SkyTint")) sky = new Material(sky);
-                if (sky.HasProperty("_SkyTint")) sky.SetColor("_SkyTint", new Color(0.45f, 0.55f, 0.75f));
-                if (sky.HasProperty("_AtmosphereThickness")) sky.SetFloat("_AtmosphereThickness", 0.85f);
-                if (sky.HasProperty("_Exposure")) sky.SetFloat("_Exposure", 1.25f);
-                RenderSettings.skybox = sky;
-            }
-
-            QualitySettings.shadowDistance = 160f;
+            QualitySettings.shadowDistance = 220f;
+            QualitySettings.shadowCascades = 4;
+            QualitySettings.shadowResolution = ShadowResolution.VeryHigh;
         }
     }
 }

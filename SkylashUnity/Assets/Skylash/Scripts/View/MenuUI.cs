@@ -42,6 +42,13 @@ namespace Skylash
             bool inGame = nl != null && nl.InGame && PlayerNet.Local != null;
 
             if (inGame && InputReader.Down(GameKey.Menu)) PauseOpen = !PauseOpen;
+            if (!inGame && GUIUtility.keyboardControl == 0)
+            {
+                // kit hotkeys on the title screen (not while typing in a text field)
+                if (InputReader.Down(GameKey.Kit1)) SelectKit(KitId.TwinAnchor);
+                if (InputReader.Down(GameKey.Kit2)) SelectKit(KitId.WebSlinger);
+                if (InputReader.Down(GameKey.Kit3)) SelectKit(KitId.RocketBreaker);
+            }
             if (!inGame) PauseOpen = false;
 
             bool wantCursor = !inGame || PauseOpen;
@@ -64,18 +71,24 @@ namespace Skylash
         void DrawMain(NetLauncher nl)
         {
             float W = UIStyle.W, H = UIStyle.H;
-            UIStyle.Rect(new Rect(0, 0, W, H), new Color(0.02f, 0.03f, 0.06f, 0.45f));
-            UIStyle.Rect(new Rect(0, 0, 820f, H), new Color(0.02f, 0.03f, 0.06f, 0.55f));
+            // side shades leave the centre clear for the 3D character
+            UIStyle.Fade(new Rect(0, 0, 900f, H), new Color(0.02f, 0.03f, 0.06f, 0.82f), true);
+            UIStyle.Fade(new Rect(W - 820f, 0, 820f, H), new Color(0.02f, 0.03f, 0.06f, 0.82f), false);
+            UIStyle.Rect(new Rect(0, H - 6f, W, 6f), UIStyle.Accent);
 
-            float x = 70f;
-            UIStyle.Label(new Rect(x, 50f, 800f, 110f), "SKYLASH", UIStyle.Title, Color.white);
-            UIStyle.Rect(new Rect(x + 4f, 158f, 150f, 6f), UIStyle.Accent);
-            UIStyle.Label(new Rect(x, 172f, 760f, 34f), "와이어 액션 PvP 아레나 — 날아다니며 베고, 걸고, 내려찍어라", UIStyle.H2, UIStyle.Muted);
+            float x = 60f;
+            // ---- logo
+            var title = UIStyle.Title;
+            UIStyle.Label(new Rect(x - 4f, 34f, 820f, 120f), "SKYLASH", title, Color.white);
+            UIStyle.Line(new Vector2(x + 2f, 150f), new Vector2(x + 210f, 150f), 7f, UIStyle.Accent);
+            UIStyle.Line(new Vector2(x + 222f, 150f), new Vector2(x + 262f, 150f), 7f, UIStyle.Accent2);
+            UIStyle.Label(new Rect(x, 162f, 760f, 34f), "와이어 액션 PvP 아레나", UIStyle.H2, new Color(1f, 1f, 1f, 0.92f));
+            UIStyle.Label(new Rect(x, 198f, 760f, 28f), "날아다니며 베고, 걸고, 내려찍어라 — 최대 8인 온라인 대전", UIStyle.Small, UIStyle.Muted, false);
 
-            // name
-            UIStyle.Label(new Rect(x, 236f, 200f, 30f), "닉네임", UIStyle.Small, UIStyle.Muted);
-            GUI.backgroundColor = new Color(0.12f, 0.14f, 0.2f);
-            string newName = GUI.TextField(new Rect(x, 264f, 360f, 46f), m_Name, 16, UIStyle.Field);
+            // ---- nickname
+            UIStyle.Label(new Rect(x, 246f, 200f, 24f), "닉네임", UIStyle.Tiny, UIStyle.Muted, false);
+            GUI.backgroundColor = new Color(0.1f, 0.12f, 0.18f);
+            string newName = GUI.TextField(new Rect(x, 270f, 400f, 48f), m_Name, 16, UIStyle.Field);
             GUI.backgroundColor = Color.white;
             if (newName != m_Name)
             {
@@ -84,40 +97,109 @@ namespace Skylash
                 GameSettings.Save();
             }
 
-            // kit cards
-            UIStyle.Label(new Rect(x, 330f, 400f, 30f), "장비 선택", UIStyle.Small, UIStyle.Muted);
-            float cw = 236f, ch = 330f, gap = 14f;
+            // ---- kit list
+            UIStyle.Label(new Rect(x, 338f, 400f, 24f), "장비 선택  (1 / 2 / 3)", UIStyle.Tiny, UIStyle.Muted, false);
+            float ry = 362f, rw = 620f, rh = 92f;
             for (int i = 0; i < Kits.Count; i++)
             {
                 KitId k = (KitId)i;
                 KitInfo info = Kits.Info(k);
-                Rect r = new Rect(x + i * (cw + gap), 360f, cw, ch);
+                Rect r = new Rect(x, ry + i * (rh + 10f), rw, rh);
                 bool sel = GameSettings.Kit == k;
                 bool hover = r.Contains(Event.current.mousePosition);
-                UIStyle.PanelRect(r, sel ? new Color(info.Accent.r * 0.35f, info.Accent.g * 0.35f, info.Accent.b * 0.35f, 0.95f) : new Color(0.07f, 0.08f, 0.12f, hover ? 0.95f : 0.85f));
+                UIStyle.PanelRect(r, sel ? new Color(info.Accent.r * 0.3f, info.Accent.g * 0.3f, info.Accent.b * 0.3f, 0.95f) : new Color(0.06f, 0.07f, 0.11f, hover ? 0.95f : 0.8f));
                 if (sel) UIStyle.Outline(r, info.Accent);
-                UIStyle.Rect(new Rect(r.x + 16f, r.y + 18f, 40f, 6f), info.Accent);
-                UIStyle.Label(new Rect(r.x + 16f, r.y + 30f, cw - 24f, 34f), info.Name, UIStyle.H2, Color.white);
-                UIStyle.Label(new Rect(r.x + 16f, r.y + 70f, cw - 28f, 60f), info.Tagline, UIStyle.Tiny, UIStyle.Muted);
-                StatRow(r.x + 16f, r.y + 128f, "기동", info.Mobility, info.Accent);
-                StatRow(r.x + 16f, r.y + 156f, "공격", info.Power, info.Accent);
-                StatRow(r.x + 16f, r.y + 184f, "맷집", info.Toughness, info.Accent);
-                float ly = r.y + 218f;
-                for (int c = 0; c < 3 && c < info.Controls.Length; c++)
-                {
-                    UIStyle.Label(new Rect(r.x + 16f, ly, cw - 26f, 34f), info.Controls[c], UIStyle.Tiny, new Color(0.85f, 0.88f, 0.93f));
-                    ly += 36f;
-                }
+                UIStyle.Rect(new Rect(r.x, r.y + 12f, 5f, r.height - 24f), info.Accent);
+                UIStyle.KitGlyph(new Rect(r.x + 22f, r.y + 16f, 60f, 60f), k, sel ? Color.white : info.Accent);
+                UIStyle.Label(new Rect(r.x + 100f, r.y + 12f, 330f, 34f), info.Name, UIStyle.H2, sel ? Color.white : new Color(0.9f, 0.92f, 0.96f));
+                UIStyle.Label(new Rect(r.x + 100f, r.y + 52f, 330f, 26f), info.Tagline, UIStyle.Tiny, UIStyle.Muted, false);
+                StatRow(r.x + 444f, r.y + 14f, "기동", info.Mobility, info.Accent);
+                StatRow(r.x + 444f, r.y + 38f, "공격", info.Power, info.Accent);
+                StatRow(r.x + 444f, r.y + 62f, "맷집", info.Toughness, info.Accent);
                 if (GUI.Button(r, GUIContent.none, GUIStyle.none)) SelectKit(k);
             }
 
-            // settings
-            float sy = 712f;
-            UIStyle.Label(new Rect(x, sy, 200f, 28f), "마우스 감도  " + GameSettings.Sensitivity.ToString("0.00"), UIStyle.Small, UIStyle.Muted);
-            float sens = GUI.HorizontalSlider(new Rect(x + 220f, sy + 10f, 260f, 20f), GameSettings.Sensitivity, 0.2f, 3f);
-            UIStyle.Label(new Rect(x, sy + 36f, 200f, 28f), "볼륨  " + Mathf.RoundToInt(GameSettings.Volume * 100f) + "%", UIStyle.Small, UIStyle.Muted);
-            float vol = GUI.HorizontalSlider(new Rect(x + 220f, sy + 46f, 260f, 20f), GameSettings.Volume, 0f, 1f);
-            bool inv = GUI.Toggle(new Rect(x + 520f, sy + 4f, 200f, 28f), GameSettings.InvertY, " 상하 반전", UIStyle.Toggle);
+            // ---- controls of the selected kit
+            KitInfo cur = Kits.Info(GameSettings.Kit);
+            float cy0 = ry + 3f * (rh + 10f) + 6f;
+            Rect cr = new Rect(x, cy0, rw, 226f);
+            UIStyle.PanelRect(cr, new Color(0.05f, 0.06f, 0.1f, 0.85f));
+            UIStyle.Label(new Rect(cr.x + 20f, cr.y + 12f, 400f, 28f), "조작법", UIStyle.Small, cur.Accent, false);
+            UIStyle.Label(new Rect(cr.x + 120f, cr.y + 14f, 480f, 26f), "WASD 이동 · Space 점프 · 좌클릭 콤보", UIStyle.Tiny, UIStyle.Muted, false);
+            for (int c = 0; c < cur.Controls.Length; c++)
+                UIStyle.Label(new Rect(cr.x + 20f, cr.y + 46f + c * 29f, rw - 36f, 28f), "· " + cur.Controls[c], UIStyle.Small, new Color(0.9f, 0.92f, 0.96f), false);
+
+            // ---- centre caption under the character
+            UIStyle.Outlined(new Rect(W * 0.5f - 400f, H - 150f, 800f, 56f), cur.Name, UIStyle.CenterBig, Color.white, 3f);
+            UIStyle.Rect(new Rect(W * 0.5f - 60f, H - 90f, 120f, 5f), cur.Accent);
+            UIStyle.Outlined(new Rect(W * 0.5f - 400f, H - 80f, 800f, 30f), cur.Tagline, UIStyle.Center, new Color(1f, 1f, 1f, 0.9f));
+
+            // ---- connect panel
+            float pw = 560f, px = W - pw - 60f, py = 70f, ph = 780f;
+            UIStyle.PanelRect(new Rect(px, py, pw, ph), new Color(0.05f, 0.06f, 0.1f, 0.9f));
+            UIStyle.Rect(new Rect(px, py, pw, 5f), UIStyle.Accent);
+            float cx = px + 32f, cy = py + 26f, iw = pw - 64f;
+            bool busy = nl == null || nl.Busy || nl.Connecting;
+            GUI.enabled = !busy;
+
+            UIStyle.Label(new Rect(cx, cy, iw, 44f), "온라인 대전", UIStyle.H1, Color.white);
+            cy += 62f;
+            if (UIStyle.Btn(new Rect(cx, cy, iw, 70f), "방 만들기  ·  참가 코드 발급", UIStyle.Accent, UIStyle.ButtonBig)) nl.HostWithCode();
+            cy += 90f;
+            UIStyle.Label(new Rect(cx, cy, iw, 24f), "친구의 참가 코드로 들어가기", UIStyle.Tiny, UIStyle.Muted, false);
+            cy += 26f;
+            GUI.backgroundColor = new Color(0.1f, 0.12f, 0.18f);
+            m_Code = GUI.TextField(new Rect(cx, cy, iw - 170f, 58f), m_Code, 12, UIStyle.Field).ToUpperInvariant();
+            GUI.backgroundColor = Color.white;
+            if (UIStyle.Btn(new Rect(cx + iw - 158f, cy, 158f, 58f), "참가", UIStyle.Accent2))
+            {
+                GameSettings.LastCode = m_Code;
+                GameSettings.Save();
+                nl.JoinWithCode(m_Code);
+            }
+            cy += 82f;
+
+            if (UIStyle.Btn(new Rect(cx, cy, iw, 54f), "혼자 연습  (봇 3명과 대전)", new Color(0.22f, 0.27f, 0.38f))) nl.StartPractice(3);
+            cy += 70f;
+
+            if (UIStyle.Btn(new Rect(cx, cy, iw, 44f), m_ShowDirect ? "▲  IP로 직접 연결 닫기" : "▼  IP로 직접 연결  (같은 와이파이 / VPN)", new Color(0.13f, 0.15f, 0.21f), UIStyle.Button))
+                m_ShowDirect = !m_ShowDirect;
+            cy += 56f;
+            if (m_ShowDirect)
+            {
+                UIStyle.Label(new Rect(cx, cy, 200f, 22f), "IP 주소", UIStyle.Tiny, UIStyle.Muted, false);
+                UIStyle.Label(new Rect(cx + iw - 140f, cy, 140f, 22f), "포트", UIStyle.Tiny, UIStyle.Muted, false);
+                cy += 24f;
+                GUI.backgroundColor = new Color(0.1f, 0.12f, 0.18f);
+                m_Ip = GUI.TextField(new Rect(cx, cy, iw - 156f, 48f), m_Ip, 64, UIStyle.Field);
+                m_Port = GUI.TextField(new Rect(cx + iw - 140f, cy, 140f, 48f), m_Port, 5, UIStyle.Field);
+                GUI.backgroundColor = Color.white;
+                cy += 58f;
+                ushort port = ParsePort(m_Port);
+                if (UIStyle.Btn(new Rect(cx, cy, iw * 0.5f - 6f, 48f), "IP로 호스트", new Color(0.26f, 0.31f, 0.44f)))
+                {
+                    SaveAddr();
+                    nl.HostDirect(port);
+                }
+                if (UIStyle.Btn(new Rect(cx + iw * 0.5f + 6f, cy, iw * 0.5f - 6f, 48f), "IP로 참가", new Color(0.26f, 0.31f, 0.44f)))
+                {
+                    SaveAddr();
+                    nl.JoinDirect(m_Ip, port);
+                }
+                cy += 56f;
+                UIStyle.Label(new Rect(cx, cy, iw, 24f), "내 IP: " + NetLauncher.LocalIpHint(), UIStyle.Tiny, UIStyle.Muted, false);
+                cy += 28f;
+            }
+            GUI.enabled = true;
+
+            // settings at the bottom of the panel
+            float sy = py + ph - 132f;
+            UIStyle.Rect(new Rect(cx, sy - 12f, iw, 1f), new Color(1f, 1f, 1f, 0.1f));
+            UIStyle.Label(new Rect(cx, sy, 200f, 26f), "마우스 감도  " + GameSettings.Sensitivity.ToString("0.00"), UIStyle.Tiny, UIStyle.Muted, false);
+            float sens = GUI.HorizontalSlider(new Rect(cx + 190f, sy + 8f, iw - 190f, 20f), GameSettings.Sensitivity, 0.2f, 3f);
+            UIStyle.Label(new Rect(cx, sy + 34f, 200f, 26f), "볼륨  " + Mathf.RoundToInt(GameSettings.Volume * 100f) + "%", UIStyle.Tiny, UIStyle.Muted, false);
+            float vol = GUI.HorizontalSlider(new Rect(cx + 190f, sy + 42f, iw - 190f, 20f), GameSettings.Volume, 0f, 1f);
+            bool inv = GUI.Toggle(new Rect(cx, sy + 70f, 260f, 28f), GameSettings.InvertY, " 마우스 상하 반전", UIStyle.Toggle);
             if (!Mathf.Approximately(sens, GameSettings.Sensitivity) || !Mathf.Approximately(vol, GameSettings.Volume) || inv != GameSettings.InvertY)
             {
                 GameSettings.Sensitivity = sens;
@@ -126,79 +208,22 @@ namespace Skylash
                 GameSettings.Save();
             }
 
-            UIStyle.Label(new Rect(x, H - 64f, 760f, 30f), "친구와 하기: 한 명이 '방 만들기' → 화면의 참가 코드를 친구에게 → 친구는 코드 입력 후 '참가'", UIStyle.Tiny, UIStyle.Muted);
-
-            // ---- connect panel
-            float px = W - 640f, py = 90f, pw = 570f;
-            UIStyle.PanelRect(new Rect(px, py, pw, 700f), new Color(0.05f, 0.06f, 0.1f, 0.9f));
-            float cx = px + 32f, cy = py + 26f, iw = pw - 64f;
-            bool busy = nl == null || nl.Busy || nl.Connecting;
-            GUI.enabled = !busy;
-
-            UIStyle.Label(new Rect(cx, cy, iw, 40f), "온라인 대전", UIStyle.H1, Color.white);
-            cy += 58f;
-            if (UIStyle.Btn(new Rect(cx, cy, iw, 64f), "방 만들기  (참가 코드 발급)", UIStyle.Accent, UIStyle.ButtonBig)) nl.HostWithCode();
-            cy += 82f;
-            UIStyle.Label(new Rect(cx, cy, iw, 26f), "친구의 참가 코드", UIStyle.Small, UIStyle.Muted);
-            cy += 28f;
-            GUI.backgroundColor = new Color(0.12f, 0.14f, 0.2f);
-            m_Code = GUI.TextField(new Rect(cx, cy, iw - 170f, 56f), m_Code, 12, UIStyle.Field).ToUpperInvariant();
-            GUI.backgroundColor = Color.white;
-            if (UIStyle.Btn(new Rect(cx + iw - 158f, cy, 158f, 56f), "참가", UIStyle.Accent2))
-            {
-                GameSettings.LastCode = m_Code;
-                GameSettings.Save();
-                nl.JoinWithCode(m_Code);
-            }
-            cy += 80f;
-
-            if (UIStyle.Btn(new Rect(cx, cy, iw, 52f), "혼자 연습 (봇 3명과 대전)", new Color(0.25f, 0.3f, 0.42f))) nl.StartPractice(3);
-            cy += 70f;
-
-            if (UIStyle.Btn(new Rect(cx, cy, iw, 44f), m_ShowDirect ? "▲ IP로 직접 연결 닫기" : "▼ IP로 직접 연결 (같은 와이파이 / VPN)", new Color(0.16f, 0.18f, 0.25f), UIStyle.Button))
-                m_ShowDirect = !m_ShowDirect;
-            cy += 54f;
-            if (m_ShowDirect)
-            {
-                UIStyle.Label(new Rect(cx, cy, 200f, 26f), "IP 주소", UIStyle.Small, UIStyle.Muted);
-                UIStyle.Label(new Rect(cx + iw - 140f, cy, 140f, 26f), "포트", UIStyle.Small, UIStyle.Muted);
-                cy += 26f;
-                GUI.backgroundColor = new Color(0.12f, 0.14f, 0.2f);
-                m_Ip = GUI.TextField(new Rect(cx, cy, iw - 156f, 48f), m_Ip, 64, UIStyle.Field);
-                m_Port = GUI.TextField(new Rect(cx + iw - 140f, cy, 140f, 48f), m_Port, 5, UIStyle.Field);
-                GUI.backgroundColor = Color.white;
-                cy += 60f;
-                ushort port = ParsePort(m_Port);
-                if (UIStyle.Btn(new Rect(cx, cy, iw * 0.5f - 6f, 48f), "IP로 호스트", new Color(0.3f, 0.36f, 0.5f)))
-                {
-                    SaveAddr();
-                    nl.HostDirect(port);
-                }
-                if (UIStyle.Btn(new Rect(cx + iw * 0.5f + 6f, cy, iw * 0.5f - 6f, 48f), "IP로 참가", new Color(0.3f, 0.36f, 0.5f)))
-                {
-                    SaveAddr();
-                    nl.JoinDirect(m_Ip, port);
-                }
-                cy += 58f;
-                UIStyle.Label(new Rect(cx, cy, iw, 50f), "내 IP: " + NetLauncher.LocalIpHint(), UIStyle.Tiny, UIStyle.Muted);
-                cy += 30f;
-            }
-            GUI.enabled = true;
-
             // status
             if (nl != null && !string.IsNullOrEmpty(nl.Status))
             {
-                Rect sr = new Rect(cx, py + 700f - 130f, iw, 110f);
-                UIStyle.Label(sr, nl.Status, UIStyle.Small, nl.StatusIsError ? new Color(1f, 0.55f, 0.55f) : new Color(0.8f, 0.95f, 1f));
+                Rect sr = new Rect(px, py + ph + 14f, pw, 110f);
+                UIStyle.PanelRect(sr, new Color(0.05f, 0.06f, 0.1f, 0.85f));
+                UIStyle.Label(new Rect(sr.x + 20f, sr.y + 12f, sr.width - 40f, sr.height - 20f), nl.Status, UIStyle.Small, nl.StatusIsError ? new Color(1f, 0.6f, 0.6f) : new Color(0.8f, 0.95f, 1f));
             }
             if (nl != null && (nl.Busy || nl.Connecting))
             {
                 string dots = new string('.', 1 + (int)(Time.unscaledTime * 3f) % 3);
-                UIStyle.Label(new Rect(px, py + 700f + 10f, pw, 30f), "연결 중" + dots, UIStyle.Center, Color.white);
-                if (nl.Connecting && UIStyle.Btn(new Rect(px + pw * 0.5f - 80f, py + 700f + 46f, 160f, 40f), "취소", UIStyle.Danger)) nl.Leave();
+                UIStyle.Outlined(new Rect(W * 0.5f - 300f, H * 0.5f - 20f, 600f, 40f), "연결 중" + dots, UIStyle.Center, Color.white);
+                if (nl.Connecting && UIStyle.Btn(new Rect(W * 0.5f - 80f, H * 0.5f + 30f, 160f, 44f), "취소", UIStyle.Danger)) nl.Leave();
             }
 
-            if (UIStyle.Btn(new Rect(W - 190f, H - 70f, 150f, 44f), "게임 종료", new Color(0.3f, 0.12f, 0.15f)))
+            UIStyle.Label(new Rect(x, H - 52f, 760f, 26f), "친구와 하기: 한 명이 '방 만들기' → 참가 코드를 친구에게 → 친구는 코드 입력 후 '참가'", UIStyle.Tiny, UIStyle.Muted, false);
+            if (UIStyle.Btn(new Rect(W - 210f, H - 70f, 150f, 44f), "게임 종료", new Color(0.32f, 0.12f, 0.16f)))
             {
                 GameSettings.Save();
                 Application.Quit();
@@ -207,9 +232,9 @@ namespace Skylash
 
         static void StatRow(float x, float y, string label, int value, Color c)
         {
-            UIStyle.Label(new Rect(x, y, 60f, 24f), label, UIStyle.Tiny, UIStyle.Muted, false);
+            UIStyle.Label(new Rect(x, y - 3f, 50f, 22f), label, UIStyle.Tiny, UIStyle.Muted, false);
             for (int i = 0; i < 5; i++)
-                UIStyle.Rect(new Rect(x + 52f + i * 30f, y + 7f, 24f, 9f), i < value ? c : new Color(1f, 1f, 1f, 0.12f));
+                UIStyle.Rect(new Rect(x + 44f + i * 26f, y + 5f, 21f, 8f), i < value ? c : new Color(1f, 1f, 1f, 0.12f));
         }
 
         void SaveAddr()

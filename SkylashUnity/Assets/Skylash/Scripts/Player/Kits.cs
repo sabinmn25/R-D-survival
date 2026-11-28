@@ -116,7 +116,7 @@ namespace Skylash
                             "우클릭 : 거미줄 사격 — 맞으면 끌어오고 둔화",
                         },
                         Mobility = 5, Power = 3, Toughness = 3,
-                        Accent = Util.Hex("#E8344E"),
+                        Accent = Util.Hex("#9B7BFF"),
                     };
                 case KitId.RocketBreaker:
                     return new KitInfo
@@ -133,7 +133,7 @@ namespace Skylash
                             "우클릭 (지상, 누르고 떼기) : 차지 어퍼컷",
                         },
                         Mobility = 3, Power = 5, Toughness = 5,
-                        Accent = Util.Hex("#FF9F1C"),
+                        Accent = Util.Hex("#FFBF1F"),
                     };
                 default:
                     return new KitInfo

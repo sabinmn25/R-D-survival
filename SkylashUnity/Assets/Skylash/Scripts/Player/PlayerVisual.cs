@@ -13,6 +13,7 @@ namespace Skylash
         KitId m_BuiltKit = (KitId)255;
         int m_BuiltColor = -1;
 
+        CharacterRig m_Rig;
         Transform m_Model, m_Pelvis, m_Torso, m_Head;
         Transform m_ShL, m_ShR, m_ElL, m_ElR, m_HandL, m_HandR;
         Transform m_HipL, m_HipR, m_KnL, m_KnR;
@@ -21,7 +22,6 @@ namespace Skylash
         TrailRenderer m_TrailL, m_TrailR, m_BodyTrail;
         readonly LineRenderer[] m_Lines = new LineRenderer[2];
         readonly List<Renderer> m_Renderers = new List<Renderer>();
-        readonly List<Color> m_BaseColors = new List<Color>();
         AudioSource m_Loop;
         float m_LoopVol;
 
@@ -49,25 +49,6 @@ namespace Skylash
         readonly Vector3[] m_RopeEnd = new Vector3[2];
         static readonly Vector3[] s_Pts = new Vector3[14];
 
-        struct Pose
-        {
-            public Vector3 ShL, ShR;
-            public float ElL, ElR, HipL, HipR, KnL, KnR, Twist, Pitch, Crouch;
-
-            public static Pose Lerp(Pose a, Pose b, float t)
-            {
-                return new Pose
-                {
-                    ShL = Vector3.Lerp(a.ShL, b.ShL, t), ShR = Vector3.Lerp(a.ShR, b.ShR, t),
-                    ElL = Mathf.Lerp(a.ElL, b.ElL, t), ElR = Mathf.Lerp(a.ElR, b.ElR, t),
-                    HipL = Mathf.Lerp(a.HipL, b.HipL, t), HipR = Mathf.Lerp(a.HipR, b.HipR, t),
-                    KnL = Mathf.Lerp(a.KnL, b.KnL, t), KnR = Mathf.Lerp(a.KnR, b.KnR, t),
-                    Twist = Mathf.Lerp(a.Twist, b.Twist, t), Pitch = Mathf.Lerp(a.Pitch, b.Pitch, t),
-                    Crouch = Mathf.Lerp(a.Crouch, b.Crouch, t),
-                };
-            }
-        }
-
         Pose m_Current;
 
         public void Bind(PlayerNet net)
@@ -91,101 +72,16 @@ namespace Skylash
             for (int i = 0; i < 2; i++) if (m_Lines[i] != null) Destroy(m_Lines[i].gameObject);
             if (m_BodyTrail != null) Destroy(m_BodyTrail.gameObject);
             m_Renderers.Clear();
-            m_BaseColors.Clear();
 
             MaterialLib.Init();
-            Color main = Kits.PlayerColor(color);
-            Color dark = Color.Lerp(main, new Color(0.08f, 0.09f, 0.12f), 0.78f);
-            Color light = Color.Lerp(main, Color.white, 0.55f);
-            Color steel = new Color(0.78f, 0.82f, 0.88f);
-
-            Material mMain = MaterialLib.NewLit(main, 0.45f);
-            Material mDark = MaterialLib.NewLit(dark, 0.3f);
-            Material mLight = MaterialLib.NewLit(light, 0.35f);
-            Material mSteel = MaterialLib.NewLit(steel, 0.85f);
-            Material mGlow = MaterialLib.NewGlow(Color.Lerp(main, Color.white, 0.35f), 2.5f);
-            Material mWhiteGlow = MaterialLib.NewGlow(Color.white, 1.6f);
-
-            Mesh cube = MaterialLib.CubeMesh, sph = MaterialLib.SphereMesh, cap = MaterialLib.CapsuleMesh, cyl = MaterialLib.CylinderMesh;
-
-            bool heavy = kit == KitId.RocketBreaker;
-            bool web = kit == KitId.WebSlinger;
-            Material limbMat = web ? mMain : mDark;
-            Material torsoMat = heavy ? mDark : mMain;
-
-            m_Model = MaterialLib.Pivot(transform, "Model", Vector3.zero);
-            m_Pelvis = MaterialLib.Pivot(m_Model, "Pelvis", new Vector3(0, 0.95f, 0));
-            MaterialLib.Part(m_Pelvis, "Hips", cube, mDark, Vector3.zero, new Vector3(0.34f, 0.2f, 0.22f));
-            m_Torso = MaterialLib.Pivot(m_Pelvis, "Torso", new Vector3(0, 0.08f, 0));
-            float bulk = heavy ? 1.18f : 1f;
-            MaterialLib.Part(m_Torso, "Chest", cap, torsoMat, new Vector3(0, 0.3f, 0), new Vector3(0.42f * bulk, 0.33f, 0.28f * bulk));
-            MaterialLib.Part(m_Torso, "Plate", cube, heavy ? mMain : mLight, new Vector3(0, 0.4f, 0.13f * bulk), new Vector3(0.3f * bulk, 0.2f, 0.06f));
-            m_Head = MaterialLib.Pivot(m_Torso, "Head", new Vector3(0, 0.62f, 0));
-            MaterialLib.Part(m_Head, "Skull", sph, web ? mMain : mLight, new Vector3(0, 0.13f, 0), new Vector3(0.34f, 0.36f, 0.34f));
-            if (web)
-            {
-                MaterialLib.Part(m_Head, "EyeL", cube, mWhiteGlow, new Vector3(-0.075f, 0.15f, 0.15f), new Vector3(0.1f, 0.06f, 0.04f), new Vector3(0, 0, -15f));
-                MaterialLib.Part(m_Head, "EyeR", cube, mWhiteGlow, new Vector3(0.075f, 0.15f, 0.15f), new Vector3(0.1f, 0.06f, 0.04f), new Vector3(0, 0, 15f));
-                MaterialLib.Part(m_Torso, "Emblem", cube, mDark, new Vector3(0, 0.42f, 0.15f), new Vector3(0.12f, 0.12f, 0.04f), new Vector3(0, 0, 45f));
-            }
-            else
-            {
-                MaterialLib.Part(m_Head, "Visor", cube, mGlow, new Vector3(0, 0.15f, 0.15f), new Vector3(0.27f, 0.08f, 0.06f));
-            }
-
-            BuildArm(true, limbMat, web ? mDark : mMain, cap, sph);
-            BuildArm(false, limbMat, web ? mDark : mMain, cap, sph);
-            BuildLeg(true, web ? mMain : mDark, web ? mDark : mLight, cap, cube);
-            BuildLeg(false, web ? mMain : mDark, web ? mDark : mLight, cap, cube);
-
-            m_TipL = m_TipR = null;
-            m_TrailL = m_TrailR = null;
-            switch (kit)
-            {
-                case KitId.TwinAnchor:
-                {
-                    // gas canisters on the hips + back unit
-                    m_GearL = MaterialLib.Part(m_Pelvis, "CanisterL", cyl, mSteel, new Vector3(-0.27f, -0.02f, -0.02f), new Vector3(0.12f, 0.24f, 0.12f), new Vector3(90f, 0, 0));
-                    m_GearR = MaterialLib.Part(m_Pelvis, "CanisterR", cyl, mSteel, new Vector3(0.27f, -0.02f, -0.02f), new Vector3(0.12f, 0.24f, 0.12f), new Vector3(90f, 0, 0));
-                    MaterialLib.Part(m_Pelvis, "Unit", cube, mDark, new Vector3(0, 0.02f, -0.15f), new Vector3(0.3f, 0.16f, 0.12f));
-                    MaterialLib.Part(m_Torso, "Strap", cube, mDark, new Vector3(0, 0.28f, 0.145f), new Vector3(0.06f, 0.4f, 0.02f), new Vector3(0, 0, 30f));
-                    m_TipL = Blade(m_HandL, mSteel);
-                    m_TipR = Blade(m_HandR, mSteel);
-                    m_TrailL = Trail(m_TipL, light, 0.16f, 0.12f);
-                    m_TrailR = Trail(m_TipR, light, 0.16f, 0.12f);
-                    break;
-                }
-                case KitId.WebSlinger:
-                {
-                    MaterialLib.Part(m_ElL, "ShooterL", cyl, mSteel, new Vector3(0, -0.24f, 0), new Vector3(0.14f, 0.04f, 0.14f));
-                    MaterialLib.Part(m_ElR, "ShooterR", cyl, mSteel, new Vector3(0, -0.24f, 0), new Vector3(0.14f, 0.04f, 0.14f));
-                    m_GearL = m_HandL;
-                    m_GearR = m_HandR;
-                    m_TipL = m_HandL;
-                    m_TipR = m_HandR;
-                    m_TrailL = Trail(m_HandL, light, 0.14f, 0.1f);
-                    m_TrailR = Trail(m_HandR, light, 0.14f, 0.1f);
-                    break;
-                }
-                default:
-                {
-                    // jetpack + hammer
-                    MaterialLib.Part(m_Torso, "Pack", cube, mSteel, new Vector3(0, 0.32f, -0.22f), new Vector3(0.4f, 0.46f, 0.2f));
-                    m_GearL = MaterialLib.Part(m_Torso, "NozzleL", cyl, mDark, new Vector3(-0.12f, 0.06f, -0.25f), new Vector3(0.13f, 0.08f, 0.13f));
-                    m_GearR = MaterialLib.Part(m_Torso, "NozzleR", cyl, mDark, new Vector3(0.12f, 0.06f, -0.25f), new Vector3(0.13f, 0.08f, 0.13f));
-                    MaterialLib.Part(m_ShL, "PadL", cube, mMain, new Vector3(0, 0.02f, 0), new Vector3(0.24f, 0.12f, 0.24f));
-                    MaterialLib.Part(m_ShR, "PadR", cube, mMain, new Vector3(0, 0.02f, 0), new Vector3(0.24f, 0.12f, 0.24f));
-                    var grip = MaterialLib.Pivot(m_HandR, "Grip", Vector3.zero);
-                    grip.localRotation = Quaternion.Euler(-70f, 0, 0);
-                    MaterialLib.Part(grip, "Handle", cyl, mDark, new Vector3(0, -0.45f, 0), new Vector3(0.07f, 0.55f, 0.07f));
-                    MaterialLib.Part(grip, "HammerHead", cube, mSteel, new Vector3(0, -0.95f, 0), new Vector3(0.62f, 0.34f, 0.34f));
-                    MaterialLib.Part(grip, "HammerBand", cube, mGlow, new Vector3(0, -0.95f, 0), new Vector3(0.18f, 0.36f, 0.36f));
-                    m_TipR = MaterialLib.Pivot(grip, "Tip", new Vector3(0, -0.95f, 0));
-                    m_TrailR = Trail(m_TipR, light, 0.45f, 0.16f);
-                    m_TipL = m_HandL;
-                    break;
-                }
-            }
+            m_Rig = CharacterRig.Build(transform, kit, Kits.PlayerColor(color));
+            m_Model = m_Rig.Model; m_Pelvis = m_Rig.Pelvis; m_Torso = m_Rig.Torso; m_Head = m_Rig.Head;
+            m_ShL = m_Rig.ShL; m_ShR = m_Rig.ShR; m_ElL = m_Rig.ElL; m_ElR = m_Rig.ElR; m_HandL = m_Rig.HandL; m_HandR = m_Rig.HandR;
+            m_HipL = m_Rig.HipL; m_HipR = m_Rig.HipR; m_KnL = m_Rig.KnL; m_KnR = m_Rig.KnR;
+            m_GearL = m_Rig.GearL; m_GearR = m_Rig.GearR; m_TipL = m_Rig.TipL; m_TipR = m_Rig.TipR;
+            m_TrailL = m_Rig.TrailL; m_TrailR = m_Rig.TrailR;
+            Color main = m_Rig.Main, light = m_Rig.Light;
+            foreach (var mr in m_Rig.Renderers) mr.gameObject.layer = gameObject.layer;
 
             // ropes
             Color ropeColor = kit == KitId.WebSlinger ? new Color(0.96f, 0.97f, 1f) : new Color(0.25f, 0.27f, 0.3f);
@@ -235,68 +131,11 @@ namespace Skylash
                 if (loopClip != null) m_Loop.Play(); else m_Loop.Stop();
             }
 
-            foreach (var r in m_Model.GetComponentsInChildren<MeshRenderer>(true))
-            {
-                m_Renderers.Add(r);
-                m_BaseColors.Add(r.sharedMaterial.HasProperty("_Color") ? r.sharedMaterial.color : Color.white);
-                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
-            }
+            m_Renderers.AddRange(m_Rig.Renderers);
 
             m_Hidden = m_Net.Dead.Value; // e.g. joining while this player is dead: stay hidden until respawn
             m_Model.gameObject.SetActive(!m_Hidden);
             m_Current = default;
-        }
-
-        void BuildArm(bool left, Material upper, Material lower, Mesh cap, Mesh sph)
-        {
-            float s = left ? -1f : 1f;
-            Transform sh = MaterialLib.Pivot(m_Torso, left ? "ShoulderL" : "ShoulderR", new Vector3(0.27f * s, 0.55f, 0));
-            MaterialLib.Part(sh, "Upper", cap, upper, new Vector3(0, -0.16f, 0), new Vector3(0.13f, 0.17f, 0.13f));
-            Transform el = MaterialLib.Pivot(sh, "Elbow", new Vector3(0, -0.32f, 0));
-            MaterialLib.Part(el, "Fore", cap, lower, new Vector3(0, -0.14f, 0), new Vector3(0.12f, 0.15f, 0.12f));
-            Transform hand = MaterialLib.Pivot(el, "Hand", new Vector3(0, -0.31f, 0));
-            MaterialLib.Part(hand, "Fist", sph, lower, Vector3.zero, Vector3.one * 0.13f);
-            if (left) { m_ShL = sh; m_ElL = el; m_HandL = hand; }
-            else { m_ShR = sh; m_ElR = el; m_HandR = hand; }
-        }
-
-        void BuildLeg(bool left, Material upper, Material lower, Mesh cap, Mesh cube)
-        {
-            float s = left ? -1f : 1f;
-            Transform hip = MaterialLib.Pivot(m_Pelvis, left ? "HipL" : "HipR", new Vector3(0.11f * s, -0.07f, 0));
-            MaterialLib.Part(hip, "Thigh", cap, upper, new Vector3(0, -0.21f, 0), new Vector3(0.16f, 0.22f, 0.16f));
-            Transform kn = MaterialLib.Pivot(hip, "Knee", new Vector3(0, -0.43f, 0));
-            MaterialLib.Part(kn, "Shin", cap, upper, new Vector3(0, -0.2f, 0), new Vector3(0.14f, 0.21f, 0.14f));
-            MaterialLib.Part(kn, "Foot", cube, lower, new Vector3(0, -0.41f, 0.05f), new Vector3(0.13f, 0.09f, 0.27f));
-            if (left) { m_HipL = hip; m_KnL = kn; }
-            else { m_HipR = hip; m_KnR = kn; }
-        }
-
-        static Transform Blade(Transform hand, Material steel)
-        {
-            var grip = MaterialLib.Pivot(hand, "BladeGrip", Vector3.zero);
-            grip.localRotation = Quaternion.Euler(-60f, 0, 0);
-            MaterialLib.Part(grip, "Blade", MaterialLib.CubeMesh, steel, new Vector3(0, -0.5f, 0), new Vector3(0.05f, 0.95f, 0.025f));
-            return MaterialLib.Pivot(grip, "Tip", new Vector3(0, -0.95f, 0));
-        }
-
-        static TrailRenderer Trail(Transform at, Color c, float width, float time)
-        {
-            var go = new GameObject("Trail");
-            go.transform.SetParent(at, false);
-            var t = go.AddComponent<TrailRenderer>();
-            t.sharedMaterial = MaterialLib.NewEffect(MaterialLib.White);
-            t.time = time;
-            t.widthMultiplier = width;
-            t.widthCurve = AnimationCurve.Linear(0, 1, 1, 0.1f);
-            t.minVertexDistance = 0.05f;
-            var g = new Gradient();
-            g.SetKeys(new[] { new GradientColorKey(Color.white, 0), new GradientColorKey(c, 1) },
-                      new[] { new GradientAlphaKey(0.9f, 0), new GradientAlphaKey(0f, 1) });
-            t.colorGradient = g;
-            t.emitting = false;
-            t.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            return t;
         }
 
         // ------------------------------------------------------------------ events
@@ -442,6 +281,8 @@ namespace Skylash
                 p.ElL = p.ElR = -25f - amp * 0.6f;
                 p.Crouch = Mathf.Abs(Mathf.Cos(m_RunPhase)) * 0.05f * (amp / 48f) - Mathf.Sin(t * 2f) * 0.008f;
                 p.Twist = s * amp * 0.25f;
+                // blend into the kit's ready stance when (nearly) standing still
+                p = Pose.Lerp(Pose.Stance(kit, Mathf.Sin(t * 2.2f)), p, Mathf.Clamp01(flatSpeed / 3f));
             }
             else
             {
@@ -565,6 +406,9 @@ namespace Skylash
             m_Model.localScale = new Vector3(1f + sq * 0.35f, 1f - sq * 0.5f, 1f + sq * 0.35f);
             m_Model.localPosition = Time.time < m_ShakeUntil ? Random.insideUnitSphere * 0.09f : Vector3.zero;
 
+            float stream = Mathf.Clamp01((vel.magnitude - 2f) / 22f);
+            m_Rig.ApplyCloth(stream, Mathf.Sin(t * 19f) * Mathf.Clamp01(vel.magnitude / 14f));
+
             UpdateFlash();
             UpdateRopes(kit, ropeMask, dt);
             UpdateEffects(kit, boosting, vel, flatSpeed, realDt);
@@ -572,20 +416,7 @@ namespace Skylash
 
         static float Smooth(float x) { x = Mathf.Clamp01(x); return x * x * (3f - 2f * x); }
 
-        void ApplyPose(Pose p)
-        {
-            m_Pelvis.localPosition = new Vector3(0f, 0.95f - p.Crouch, 0f);
-            m_Torso.localRotation = Quaternion.Euler(p.Pitch * 0.4f, p.Twist, 0f);
-            m_Head.localRotation = Quaternion.Euler(-p.Pitch * 0.3f, -p.Twist * 0.5f, 0f);
-            m_ShL.localRotation = Quaternion.Euler(p.ShL);
-            m_ShR.localRotation = Quaternion.Euler(p.ShR);
-            m_ElL.localRotation = Quaternion.Euler(p.ElL, 0f, 0f);
-            m_ElR.localRotation = Quaternion.Euler(p.ElR, 0f, 0f);
-            m_HipL.localRotation = Quaternion.Euler(p.HipL, 0f, 0f);
-            m_HipR.localRotation = Quaternion.Euler(p.HipR, 0f, 0f);
-            m_KnL.localRotation = Quaternion.Euler(p.KnL, 0f, 0f);
-            m_KnR.localRotation = Quaternion.Euler(p.KnR, 0f, 0f);
-        }
+        void ApplyPose(Pose p) => m_Rig.ApplyPose(p);
 
         static void AimArm(Transform shoulder, Transform elbow, Vector3 target)
         {
@@ -794,7 +625,7 @@ namespace Skylash
         void UpdateEffects(KitId kit, bool boosting, Vector3 vel, float flatSpeed, float dt)
         {
             float speed = vel.magnitude;
-            if (m_BodyTrail != null) m_BodyTrail.emitting = speed > 17f;
+            if (m_BodyTrail != null) m_BodyTrail.emitting = speed > 17f && !m_Net.IsLocalHuman; // your own trail would sweep across your camera
 
             if (boosting && dt > 0f)
             {

@@ -4,34 +4,38 @@ using UnityEngine.Rendering;
 
 namespace Skylash
 {
+    /// <summary>Surface types for the world. Each has its own grayscale texture and UV tile size and is tinted per use.</summary>
+    public enum Surface { FacadeA, FacadeB, FacadeC, Concrete, Asphalt, Grass, Rock, Plain }
+
     /// <summary>
-    /// Materials, procedural textures and shared meshes. Base materials live in Resources/ (created by the
-    /// editor setup) so their shaders are always included in player builds; if they are missing we fall back to Shader.Find.
+    /// Materials, procedural textures and shared meshes. Base materials live in Resources/ (created by the editor
+    /// setup) so their shaders are always included in player builds; if they are missing we fall back to Shader.Find.
+    /// World materials are cached per (surface, color) so identical blocks share a material and can be static-batched.
     /// </summary>
     public static class MaterialLib
     {
         public static Material Lit;          // opaque lit (Standard / URP Lit)
         public static Material LitGlow;      // opaque lit with emission
-        public static Material Effect;       // alpha-blended, vertex colored (particles, trails, ropes)
-        public static Material Building;
-        public static Material Ground;
+        public static Material Effect;       // alpha-blended, vertex colored (particles, trails, ropes, sky dome)
+        public static Material Additive;     // additive particles (falls back to Effect)
 
-        public static Texture2D SoftCircle, Ring, White, Streak;
+        public static Texture2D SoftCircle, Ring, White, Streak, Star;
 
         public static Mesh CubeMesh, SphereMesh, CapsuleMesh, CylinderMesh, QuadMesh;
 
         static bool s_Ready;
-        static bool s_Urp;
         static readonly int s_Color = Shader.PropertyToID("_Color");
         static readonly int s_BaseColor = Shader.PropertyToID("_BaseColor");
         static readonly int s_Emission = Shader.PropertyToID("_EmissionColor");
         static MaterialPropertyBlock s_Mpb;
+        static readonly Texture2D[] s_SurfaceTex = new Texture2D[8];
+        static readonly Dictionary<long, Material> s_Cache = new Dictionary<long, Material>();
 
         public static void Init()
         {
             if (s_Ready) return;
             s_Ready = true;
-            s_Urp = GraphicsSettings.currentRenderPipeline != null;
+            bool urp = GraphicsSettings.currentRenderPipeline != null;
             s_Mpb = new MaterialPropertyBlock();
 
             CacheMeshes();
@@ -40,21 +44,18 @@ namespace Skylash
             Material baseLit = Resources.Load<Material>("SkylashLit");
             Material baseGlow = Resources.Load<Material>("SkylashGlow"); // has _EMISSION on, so builds keep that shader variant
             Material baseFx = Resources.Load<Material>("SkylashEffect");
+            Material baseAdd = Resources.Load<Material>("SkylashAdditive");
 
             if (baseLit == null)
             {
-                Shader s = Shader.Find(s_Urp ? "Universal Render Pipeline/Lit" : "Standard");
+                Shader s = Shader.Find(urp ? "Universal Render Pipeline/Lit" : "Standard");
                 if (s == null) s = Shader.Find("Diffuse");
                 baseLit = new Material(s);
             }
-            if (baseFx == null)
-            {
-                Shader s = Shader.Find("Sprites/Default");
-                baseFx = new Material(s);
-            }
+            if (baseFx == null) baseFx = new Material(Shader.Find("Sprites/Default"));
 
             Lit = new Material(baseLit) { name = "SK_Lit", enableInstancing = true };
-            SetGloss(Lit, 0.25f);
+            SetGloss(Lit, 0.2f);
 
             LitGlow = new Material(baseGlow != null ? baseGlow : baseLit) { name = "SK_Glow" };
             LitGlow.EnableKeyword("_EMISSION");
@@ -64,13 +65,8 @@ namespace Skylash
             Effect = new Material(baseFx) { name = "SK_Effect" };
             Effect.mainTexture = SoftCircle;
 
-            Building = new Material(baseLit) { name = "SK_Building", enableInstancing = true };
-            SetMainTex(Building, MakeBuildingTexture());
-            SetGloss(Building, 0.15f);
-
-            Ground = new Material(baseLit) { name = "SK_Ground", enableInstancing = true };
-            SetMainTex(Ground, MakeGroundTexture());
-            SetGloss(Ground, 0.05f);
+            Additive = baseAdd != null ? new Material(baseAdd) { name = "SK_Additive" } : new Material(Effect) { name = "SK_AdditiveFallback" };
+            Additive.mainTexture = SoftCircle;
         }
 
         static void SetMainTex(Material m, Texture t)
@@ -79,10 +75,64 @@ namespace Skylash
             if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", t);
         }
 
-        static void SetGloss(Material m, float g)
+        public static void SetGloss(Material m, float g)
         {
             if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", g);
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", g);
+        }
+
+        /// <summary>UV tile (meters per texture repeat) for each surface.</summary>
+        public static float TileOf(Surface s)
+        {
+            switch (s)
+            {
+                case Surface.FacadeA:
+                case Surface.FacadeB:
+                case Surface.FacadeC: return 6f;
+                case Surface.Asphalt: return 8f;
+                case Surface.Grass: return 6f;
+                case Surface.Rock: return 5f;
+                default: return 4f;
+            }
+        }
+
+        static float GlossOf(Surface s)
+        {
+            switch (s)
+            {
+                case Surface.FacadeB: return 0.55f;
+                case Surface.FacadeA:
+                case Surface.FacadeC: return 0.18f;
+                case Surface.Asphalt: return 0.08f;
+                case Surface.Grass: return 0.02f;
+                case Surface.Rock: return 0.05f;
+                default: return 0.12f;
+            }
+        }
+
+        /// <summary>Shared world material for a surface + tint (cached).</summary>
+        public static Material World(Surface s, Color c)
+        {
+            Init();
+            long key = ((long)s << 40) ^ ((long)Mathf.RoundToInt(c.r * 255f) << 16) ^ ((long)Mathf.RoundToInt(c.g * 255f) << 8) ^ Mathf.RoundToInt(c.b * 255f);
+            if (s_Cache.TryGetValue(key, out var m)) return m;
+            m = new Material(Lit) { name = "SK_" + s, enableInstancing = true };
+            if (s != Surface.Plain) SetMainTex(m, s_SurfaceTex[(int)s]);
+            SetColor(m, c);
+            SetGloss(m, GlossOf(s));
+            s_Cache[key] = m;
+            return m;
+        }
+
+        /// <summary>Shared emissive material for a color (cached).</summary>
+        public static Material Glow(Color c, float intensity = 2.2f)
+        {
+            Init();
+            long key = (99L << 40) ^ ((long)Mathf.RoundToInt(c.r * 255f) << 16) ^ ((long)Mathf.RoundToInt(c.g * 255f) << 8) ^ Mathf.RoundToInt(c.b * 255f) ^ ((long)Mathf.RoundToInt(intensity * 10f) << 24);
+            if (s_Cache.TryGetValue(key, out var m)) return m;
+            m = NewGlow(c, intensity);
+            s_Cache[key] = m;
+            return m;
         }
 
         /// <summary>A new opaque lit material with a given color (used for character parts).</summary>
@@ -112,19 +162,18 @@ namespace Skylash
             return m;
         }
 
+        public static Material NewAdditive(Texture tex)
+        {
+            Init();
+            var m = new Material(Additive);
+            m.mainTexture = tex;
+            return m;
+        }
+
         public static void SetColor(Material m, Color c)
         {
             if (m.HasProperty(s_Color)) m.SetColor(s_Color, c);
             if (m.HasProperty(s_BaseColor)) m.SetColor(s_BaseColor, c);
-        }
-
-        /// <summary>Tint one renderer without creating a material (keeps batching of the shared material).</summary>
-        public static void Tint(Renderer r, Color c)
-        {
-            r.GetPropertyBlock(s_Mpb);
-            s_Mpb.SetColor(s_Color, c);
-            s_Mpb.SetColor(s_BaseColor, c);
-            r.SetPropertyBlock(s_Mpb);
         }
 
         public static void TintWithEmission(Renderer r, Color c, Color emission)
@@ -155,12 +204,12 @@ namespace Skylash
             return mesh;
         }
 
-        static readonly Dictionary<Vector3Int, Mesh> s_BoxCache = new Dictionary<Vector3Int, Mesh>();
+        static readonly Dictionary<Vector4, Mesh> s_BoxCache = new Dictionary<Vector4, Mesh>();
 
         /// <summary>Box mesh whose UVs are in world meters / tile, so one tiled material fits every size.</summary>
         public static Mesh Box(Vector3 size, float tile = 4f)
         {
-            var key = new Vector3Int(Mathf.RoundToInt(size.x * 10f), Mathf.RoundToInt(size.y * 10f), Mathf.RoundToInt(size.z * 10f));
+            var key = new Vector4(Mathf.Round(size.x * 20f), Mathf.Round(size.y * 20f), Mathf.Round(size.z * 20f), tile);
             if (s_BoxCache.TryGetValue(key, out var cached)) return cached;
 
             Vector3 h = size * 0.5f;
@@ -229,6 +278,26 @@ namespace Skylash
                     Streak.SetPixel(x, y, new Color(1, 1, 1, fx * fx * fy));
                 }
             Streak.Apply();
+
+            // four-point impact star
+            Star = new Texture2D(128, 128, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            for (int y = 0; y < 128; y++)
+                for (int x = 0; x < 128; x++)
+                {
+                    float dx = Mathf.Abs((x + 0.5f) / 64f - 1f), dy = Mathf.Abs((y + 0.5f) / 64f - 1f);
+                    float a = Mathf.Max(Mathf.Clamp01(1f - dy * 14f) * (1f - dx), Mathf.Clamp01(1f - dx * 14f) * (1f - dy));
+                    a = Mathf.Max(a, Mathf.Pow(Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy) * 2.2f), 2f));
+                    Star.SetPixel(x, y, new Color(1, 1, 1, a));
+                }
+            Star.Apply();
+
+            s_SurfaceTex[(int)Surface.FacadeA] = FacadePunched();
+            s_SurfaceTex[(int)Surface.FacadeB] = FacadeGlass();
+            s_SurfaceTex[(int)Surface.FacadeC] = FacadeRibbon();
+            s_SurfaceTex[(int)Surface.Concrete] = NoiseTex(64, 3, 0.86f, 0.1f, true);
+            s_SurfaceTex[(int)Surface.Asphalt] = NoiseTex(128, 5, 0.8f, 0.18f, false);
+            s_SurfaceTex[(int)Surface.Grass] = NoiseTex(64, 13, 0.78f, 0.22f, false);
+            s_SurfaceTex[(int)Surface.Rock] = RockTex();
         }
 
         static Texture2D RadialTexture(int size, System.Func<float, float> alpha)
@@ -246,44 +315,122 @@ namespace Skylash
             return t;
         }
 
-        /// <summary>Grayscale facade: panels with window rows, tinted per building through the material color.</summary>
-        static Texture2D MakeBuildingTexture()
+        static Texture2D NewTex(int size)
+            => new Texture2D(size, size, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Trilinear, anisoLevel = 8 };
+
+        static void Put(Texture2D t, int x, int y, float v) => t.SetPixel(x, y, new Color(v, v, v, 1f));
+
+        /// <summary>Punched windows: 128 px = 6 m, two 3 m floors, two bays, sills and floor bands.</summary>
+        static Texture2D FacadePunched()
         {
             const int S = 128;
-            var t = new Texture2D(S, S, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Bilinear, anisoLevel = 4 };
-            var rng = new System.Random(7);
+            var t = NewTex(S);
+            var rng = new System.Random(101);
             for (int y = 0; y < S; y++)
                 for (int x = 0; x < S; x++)
                 {
-                    float v = 0.92f + (float)rng.NextDouble() * 0.05f;
                     int lx = x % 64, ly = y % 64;
-                    // panel seams
-                    if (lx < 2 || ly < 2) v *= 0.78f;
-                    // window
-                    if (lx > 14 && lx < 50 && ly > 20 && ly < 52)
+                    float v = 0.9f + (float)rng.NextDouble() * 0.05f;
+                    if (ly < 5) v = 0.74f;                                   // floor band
+                    bool win = lx >= 13 && lx < 51 && ly >= 17 && ly < 53;
+                    bool frame = lx >= 11 && lx < 53 && ly >= 15 && ly < 55;
+                    if (frame && !win) v = 0.97f;
+                    if (win)
                     {
-                        v = 0.42f;
-                        if (lx > 30 && lx < 33) v = 0.6f;     // mullion
-                        if (ly > 48) v = 0.75f;               // sill highlight
+                        float g = (ly - 17) / 36f;
+                        v = 0.2f + g * 0.16f;                                // sky reflection gradient
+                        if (lx >= 31 && lx < 33) v = 0.78f;                  // mullion
+                        if (lx - 13 + (52 - ly) < 10) v += 0.12f;            // glint corner
                     }
-                    t.SetPixel(x, y, new Color(v, v, v, 1f));
+                    if (ly >= 12 && ly < 15 && lx >= 9 && lx < 55) v = 1f;   // sill
+                    Put(t, x, y, v);
                 }
             t.Apply(true);
             return t;
         }
 
-        static Texture2D MakeGroundTexture()
+        /// <summary>Glass curtain wall: reflective panes, mullions, opaque spandrels at each floor.</summary>
+        static Texture2D FacadeGlass()
         {
             const int S = 128;
-            var t = new Texture2D(S, S, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Repeat, anisoLevel = 8 };
-            var rng = new System.Random(11);
+            var t = NewTex(S);
+            var rng = new System.Random(202);
             for (int y = 0; y < S; y++)
                 for (int x = 0; x < S; x++)
                 {
-                    float v = 0.86f + (float)rng.NextDouble() * 0.08f;
-                    if (x < 3 || y < 3) v = 0.62f;
-                    else if (x % 64 < 1 || y % 64 < 1) v *= 0.9f;
-                    t.SetPixel(x, y, new Color(v, v, v, 1f));
+                    int lx = x % 32, ly = y % 64;
+                    float pane = (float)((x / 32 * 7 + y / 64 * 3) % 5) * 0.025f; // per-pane variation
+                    float v = 0.36f + (ly / 64f) * 0.22f + pane + (float)rng.NextDouble() * 0.015f;
+                    if (ly < 12) v = 0.24f;                                  // spandrel
+                    if (ly == 12 || ly == 11) v = 0.85f;
+                    if (lx < 2) v = 0.82f;                                   // mullion
+                    Put(t, x, y, v);
+                }
+            t.Apply(true);
+            return t;
+        }
+
+        /// <summary>Ribbon windows: continuous horizontal glazing bands.</summary>
+        static Texture2D FacadeRibbon()
+        {
+            const int S = 128;
+            var t = NewTex(S);
+            var rng = new System.Random(303);
+            for (int y = 0; y < S; y++)
+                for (int x = 0; x < S; x++)
+                {
+                    int ly = y % 64;
+                    float v = 0.9f + (float)rng.NextDouble() * 0.05f;
+                    if (ly >= 26 && ly < 56)
+                    {
+                        v = 0.22f + (ly - 26) / 30f * 0.18f;
+                        if (x % 21 < 2) v = 0.7f;
+                    }
+                    if (ly >= 22 && ly < 26) v = 0.98f;
+                    if (ly < 4) v = 0.78f;
+                    Put(t, x, y, v);
+                }
+            t.Apply(true);
+            return t;
+        }
+
+        static Texture2D NoiseTex(int size, int seed, float baseV, float amp, bool panels)
+        {
+            var t = NewTex(size);
+            var rng = new System.Random(seed);
+            // value noise: coarse grid blended with fine grain
+            int g = 8;
+            var coarse = new float[g * g];
+            for (int i = 0; i < coarse.Length; i++) coarse[i] = (float)rng.NextDouble();
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    float fx = x / (float)size * g, fy = y / (float)size * g;
+                    int x0 = (int)fx, y0 = (int)fy;
+                    float tx = fx - x0, ty = fy - y0;
+                    float a = coarse[(y0 % g) * g + (x0 % g)], b = coarse[(y0 % g) * g + ((x0 + 1) % g)];
+                    float c = coarse[((y0 + 1) % g) * g + (x0 % g)], d = coarse[((y0 + 1) % g) * g + ((x0 + 1) % g)];
+                    float n = Mathf.Lerp(Mathf.Lerp(a, b, tx), Mathf.Lerp(c, d, tx), ty);
+                    float v = baseV + (n - 0.5f) * amp + ((float)rng.NextDouble() - 0.5f) * amp * 0.5f;
+                    if (panels && (x % 32 == 0 || y % 32 == 0)) v *= 0.82f;
+                    Put(t, x, y, Mathf.Clamp01(v));
+                }
+            t.Apply(true);
+            return t;
+        }
+
+        static Texture2D RockTex()
+        {
+            const int S = 64;
+            var t = NewTex(S);
+            var rng = new System.Random(17);
+            for (int y = 0; y < S; y++)
+                for (int x = 0; x < S; x++)
+                {
+                    float strata = 0.82f + 0.12f * Mathf.Sin(y * 0.55f + Mathf.Sin(x * 0.2f) * 1.5f);
+                    float v = strata + ((float)rng.NextDouble() - 0.5f) * 0.12f;
+                    if ((y + x / 9) % 13 == 0) v *= 0.7f;
+                    Put(t, x, y, Mathf.Clamp01(v));
                 }
             t.Apply(true);
             return t;

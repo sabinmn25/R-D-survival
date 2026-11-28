@@ -46,6 +46,7 @@ namespace Skylash
         public Vector3 ChargeDir => m_ChargeDir;
         public float DashCooldown01 => Mathf.Clamp01(m_DashCd / DashCooldownFor(m_Net != null ? m_Net.KitValue : KitId.TwinAnchor));
         public float Yaw => m_Yaw;
+        public float DashCooldownLeft => Mathf.Max(0f, m_DashCd);
 
         public readonly Rope[] Ropes = new Rope[2];
 

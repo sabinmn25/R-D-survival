@@ -108,6 +108,9 @@ namespace Skylash.EditorTools
 
             SaveMaterial(ResourcesDir + "/SkylashLit.mat", lit);
             SaveMaterial(ResourcesDir + "/SkylashEffect.mat", fx);
+            // additive particles for sparks / flashes / trails (built-in pipeline; URP falls back to alpha blending)
+            Shader add = urp ? null : Shader.Find("Legacy Shaders/Particles/Additive");
+            if (add != null) SaveMaterial(ResourcesDir + "/SkylashAdditive.mat", add);
             Material glow = SaveMaterial(ResourcesDir + "/SkylashGlow.mat", lit);
             if (glow != null)
             {
@@ -196,13 +199,13 @@ namespace Skylash.EditorTools
             // Saved with the scene so build-time shader stripping keeps the fog variants used at runtime.
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = new Color(0.66f, 0.76f, 0.88f);
-            RenderSettings.fogStartDistance = 120f;
-            RenderSettings.fogEndDistance = 520f;
+            RenderSettings.fogColor = SkyDome.FogColor;
+            RenderSettings.fogStartDistance = 60f;
+            RenderSettings.fogEndDistance = 700f;
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.55f, 0.66f, 0.82f);
-            RenderSettings.ambientEquatorColor = new Color(0.52f, 0.5f, 0.5f);
-            RenderSettings.ambientGroundColor = new Color(0.28f, 0.26f, 0.24f);
+            RenderSettings.ambientSkyColor = new Color(0.58f, 0.65f, 0.8f);
+            RenderSettings.ambientEquatorColor = new Color(0.7f, 0.6f, 0.55f);
+            RenderSettings.ambientGroundColor = new Color(0.4f, 0.34f, 0.32f);
 
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene, ScenePath);
@@ -220,6 +223,7 @@ namespace Skylash.EditorTools
             PlayerSettings.defaultScreenWidth = 1600;
             PlayerSettings.defaultScreenHeight = 900;
             PlayerSettings.forceSingleInstance = false;
+            if (PlayerSettings.colorSpace != ColorSpace.Linear) PlayerSettings.colorSpace = ColorSpace.Linear; // the look is tuned for linear lighting
         }
     }
 }

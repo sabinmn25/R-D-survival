@@ -37,3 +37,8 @@ Thumbs.db
 *.unitypackage
 crashlytics-build.properties
 sysinfo.txt
+
+# web preview tool
+Tools/WebPreview/node_modules/
+Tools/WebPreview/shots*/
+Tools/WebPreview/out/

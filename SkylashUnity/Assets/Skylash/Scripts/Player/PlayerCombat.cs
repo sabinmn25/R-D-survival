@@ -56,6 +56,8 @@ namespace Skylash
         public float UppercutCharge01 => m_ChargingUppercut ? Mathf.Clamp01((Time.time - m_ChargeStart) / 1f) : 0f;
         public float SpecialCooldown01 => Mathf.Clamp01(m_SpecialCd / m_SpecialCdMax);
         public float HookCooldown01 => Mathf.Clamp01(m_HookCd / m_HookCdMax);
+        public float SpecialCooldownLeft => Mathf.Max(0f, m_SpecialCd);
+        public float HookCooldownLeft => Mathf.Max(0f, m_HookCd);
 
         public void Bind(PlayerNet net)
         {
