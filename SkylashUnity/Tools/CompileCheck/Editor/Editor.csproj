@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><AssemblyName>Assembly-CSharp-Editor</AssemblyName></PropertyGroup>
+  <ItemGroup><Compile Include="$(EditorDir)/**/*.cs" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="../Stubs/Stubs.csproj" /><ProjectReference Include="../GameNewInput/GameNewInput.csproj" /></ItemGroup>
+  <ItemGroup>
+    <Reference Include="UnityEngine"><HintPath>$(UnityRef)/mods/lib/netstandard2.0/UnityEngine.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>$(UnityRef)/mods/lib/netstandard2.0/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEditor"><HintPath>$(UnityRef)/sdk/lib/UnityEditor.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

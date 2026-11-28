@@ -42,3 +42,6 @@ sysinfo.txt
 Tools/WebPreview/node_modules/
 Tools/WebPreview/shots*/
 Tools/WebPreview/out/
+
+# compile-check projects are hand-written (not Unity-generated)
+!Tools/CompileCheck/**/*.csproj
