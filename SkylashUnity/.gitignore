@@ -45,3 +45,7 @@ Tools/WebPreview/out/
 
 # compile-check projects are hand-written (not Unity-generated)
 !Tools/CompileCheck/**/*.csproj
+
+# preview tool
+Tools/WebPreview/node_modules/
+Tools/WebPreview/out*/

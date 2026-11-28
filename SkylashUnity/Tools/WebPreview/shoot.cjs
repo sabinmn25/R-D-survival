@@ -5,7 +5,7 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=sw
 const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
 page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') console.log('[page]', m.text()); });
 for (const s of scenes) {
-  await page.goto(`http://127.0.0.1:8765/index.html?scene=${s}&v=${ver}`);
+  await page.goto(`http://127.0.0.1:${process.env.PORT || 8765}/index.html?scene=${s}&v=${ver}`);
   await page.waitForFunction(() => window.__done || window.__error, null, { timeout: 180000 });
   const err = await page.evaluate(() => window.__error);
   if (err) { console.log('ERROR', s, err); continue; }
